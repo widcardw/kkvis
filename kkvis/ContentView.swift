@@ -9,6 +9,7 @@ struct ContentView: View {
     @AppStorage("overlay.edgeMargin") private var edgeMargin = 36.0
     @AppStorage("overlay.releaseDuration") private var releaseDuration = 0.5
     @AppStorage("overlay.position") private var positionRawValue = OverlayPosition.bottomCenter.rawValue
+    @AppStorage("overlay.characterMode") private var characterModeRawValue = KeyCharacterMode.uppercase.rawValue
 #endif
 
     var body: some View {
@@ -27,7 +28,8 @@ struct ContentView: View {
             fontSize: keyFontSize,
             keyPadding: keyPadding,
             edgeMargin: edgeMargin,
-            releaseDuration: releaseDuration
+            releaseDuration: releaseDuration,
+            characterMode: KeyCharacterMode(rawValue: characterModeRawValue) ?? .uppercase
         )
     }
 
@@ -129,6 +131,23 @@ struct ContentView: View {
                     .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
                 }
 
+                VStack(alignment: .leading, spacing: 12) {
+                    sectionHeading("字符大小写", subtitle: "选择字母和符号的显示方式")
+
+                    Picker("字符显示", selection: $characterModeRawValue) {
+                        ForEach(KeyCharacterMode.allCases) { mode in
+                            Text(mode.title).tag(mode.rawValue)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+
+                    Text("跟随 Shift 时，Shift+A 显示 A，否则显示 a；数字行和标点也会切换对应符号。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(16)
+                .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
+
                 VStack(alignment: .leading, spacing: 14) {
                     sectionHeading("按键停留", subtitle: "松开后保留；快速输入时自动替换为最新按键")
 
@@ -215,14 +234,14 @@ struct ContentView: View {
         .preferredColorScheme(.dark)
         .onAppear {
             model.setReleaseDuration(overlayConfiguration.releaseDuration)
-            overlayController.update(keyCodes: model.displayedKeyCodes, configuration: overlayConfiguration)
+            overlayController.update(keys: model.displayedKeys, configuration: overlayConfiguration)
         }
-        .onChange(of: model.displayedKeyCodes) { _, keyCodes in
-            overlayController.update(keyCodes: keyCodes, configuration: overlayConfiguration)
+        .onChange(of: model.displayedKeys) { _, keyCodes in
+            overlayController.update(keys: keyCodes, configuration: overlayConfiguration)
         }
         .onChange(of: overlayConfiguration) { _, configuration in
             model.setReleaseDuration(configuration.releaseDuration)
-            overlayController.update(keyCodes: model.displayedKeyCodes, configuration: configuration)
+            overlayController.update(keys: model.displayedKeys, configuration: configuration)
         }
         .alert("需要“输入监控”权限", isPresented: $model.showPermissionAlert) {
             Button("打开系统设置") {

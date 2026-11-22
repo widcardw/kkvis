@@ -45,24 +45,42 @@ enum OverlayPosition: String, CaseIterable, Identifiable {
     }
 }
 
+enum KeyCharacterMode: String, CaseIterable, Identifiable {
+    case uppercase
+    case lowercase
+    case modified
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .uppercase: "全大写"
+        case .lowercase: "全小写"
+        case .modified: "跟随 Shift"
+        }
+    }
+}
+
 struct KeyOverlayConfiguration: Equatable {
     var position: OverlayPosition
     var fontSize: CGFloat
     var keyPadding: CGFloat
     var edgeMargin: CGFloat
     var releaseDuration: Double
+    var characterMode: KeyCharacterMode
 }
 
 @MainActor
 @Observable
 private final class KeyOverlayPresentation {
-    var keyCodes: [UInt16] = []
+    var keys: [DisplayedKey] = []
     var configuration = KeyOverlayConfiguration(
         position: .bottomCenter,
         fontSize: 20,
         keyPadding: 8,
         edgeMargin: 36,
-        releaseDuration: 0.5
+        releaseDuration: 0.5,
+        characterMode: .uppercase
     )
 }
 
@@ -72,11 +90,11 @@ final class KeyOverlayController {
     @ObservationIgnored private var panel: NSPanel?
     @ObservationIgnored private var presentation = KeyOverlayPresentation()
 
-    func update(keyCodes: [UInt16], configuration: KeyOverlayConfiguration) {
+    func update(keys: [DisplayedKey], configuration: KeyOverlayConfiguration) {
         presentation.configuration = configuration
-        presentation.keyCodes = keyCodes
+        presentation.keys = keys
 
-        guard !keyCodes.isEmpty else {
+        guard !keys.isEmpty else {
             panel?.orderOut(nil)
             return
         }
@@ -84,8 +102,8 @@ final class KeyOverlayController {
         let panel = makePanelIfNeeded()
         let keySize = configuration.fontSize + configuration.keyPadding * 2 + 12
         let keySpacing: CGFloat = 8
-        let panelWidth = CGFloat(keyCodes.count) * keySize
-            + CGFloat(max(0, keyCodes.count - 1)) * keySpacing
+        let panelWidth = CGFloat(keys.count) * keySize
+            + CGFloat(max(0, keys.count - 1)) * keySpacing
             + 20
         let panelHeight = keySize + 20
 
@@ -163,14 +181,14 @@ private struct KeyOverlayView: View {
         let configuration = presentation.configuration
         let keySize = configuration.fontSize + configuration.keyPadding * 2 + 12
         let keySpacing: CGFloat = 8
-        let panelWidth = CGFloat(presentation.keyCodes.count) * keySize
-            + CGFloat(max(0, presentation.keyCodes.count - 1)) * keySpacing
+        let panelWidth = CGFloat(presentation.keys.count) * keySize
+            + CGFloat(max(0, presentation.keys.count - 1)) * keySpacing
             + 20
         let panelHeight = keySize + 20
 
         HStack(spacing: keySpacing) {
-            ForEach(presentation.keyCodes, id: \.self) { keyCode in
-                Text(KeyLabel.name(for: keyCode))
+            ForEach(presentation.keys) { key in
+                Text(KeyLabel.name(for: key, mode: configuration.characterMode))
                     .font(.system(size: configuration.fontSize, weight: .semibold, design: .rounded))
                     .monospaced()
                     .lineLimit(1)
@@ -210,8 +228,35 @@ private enum KeyLabel {
         122: "F1", 123: "←", 124: "→", 125: "↓", 126: "↑"
     ]
 
-    static func name(for keyCode: UInt16) -> String {
-        labels[keyCode] ?? "Key \(keyCode)"
+    private static let shiftedSymbols: [UInt16: String] = [
+        18: "!", 19: "@", 20: "#", 21: "$", 22: "^", 23: "%",
+        25: "(", 26: "&", 27: "_", 28: "*", 29: ")", 24: "+",
+        30: "}", 33: "{", 39: "\"", 41: ":", 42: "|", 43: "<",
+        44: "?", 47: ">", 50: "~"
+    ]
+
+    static func name(for key: DisplayedKey, mode: KeyCharacterMode) -> String {
+        guard let label = labels[key.keyCode] else {
+            return "Key \(key.keyCode)"
+        }
+
+        if let scalar = label.unicodeScalars.first,
+           label.unicodeScalars.count == 1,
+           (65...90).contains(scalar.value) {
+            switch mode {
+            case .uppercase:
+                return label
+            case .lowercase:
+                return label.lowercased()
+            case .modified:
+                return key.shiftPressed ? label : label.lowercased()
+            }
+        }
+
+        if mode == .modified, key.shiftPressed {
+            return shiftedSymbols[key.keyCode] ?? label
+        }
+        return label
     }
 }
 #endif

@@ -3,12 +3,19 @@ import AppKit
 import CoreGraphics
 import Observation
 
+struct DisplayedKey: Identifiable, Equatable {
+    let keyCode: UInt16
+    let shiftPressed: Bool
+
+    var id: UInt16 { keyCode }
+}
+
 @MainActor
 @Observable
 final class KeyDisplayModel {
     private(set) var isMonitoring = false
     private(set) var pressedKeyCodes: [UInt16] = []
-    private(set) var displayedKeyCodes: [UInt16] = []
+    private(set) var displayedKeys: [DisplayedKey] = []
     var showPermissionAlert = false
 
     @ObservationIgnored private var eventTap: CFMachPort?
@@ -69,7 +76,7 @@ final class KeyDisplayModel {
         releaseTasks.values.forEach { $0.cancel() }
         releaseTasks.removeAll()
         pressedKeyCodes.removeAll()
-        displayedKeyCodes.removeAll()
+        displayedKeys.removeAll()
     }
 
     func openInputMonitoringSettings() {
@@ -83,7 +90,7 @@ final class KeyDisplayModel {
         releaseDuration = min(max(duration, 0), 2)
     }
 
-    fileprivate func handle(keyCode: UInt16, isDown: Bool) {
+    fileprivate func handle(keyCode: UInt16, isDown: Bool, shiftPressed: Bool = false) {
         if isDown {
             guard !pressedKeyCodes.contains(keyCode) else { return }
 
@@ -95,8 +102,10 @@ final class KeyDisplayModel {
             }
 
             pressedKeyCodes.append(keyCode)
-            if !displayedKeyCodes.contains(keyCode) {
-                displayedKeyCodes.append(keyCode)
+            if let index = displayedKeys.firstIndex(where: { $0.keyCode == keyCode }) {
+                displayedKeys[index] = DisplayedKey(keyCode: keyCode, shiftPressed: shiftPressed)
+            } else {
+                displayedKeys.append(DisplayedKey(keyCode: keyCode, shiftPressed: shiftPressed))
             }
         } else {
             guard pressedKeyCodes.contains(keyCode) else { return }
@@ -122,7 +131,7 @@ final class KeyDisplayModel {
     private func clearReleasedKeys() {
         releaseTasks.values.forEach { $0.cancel() }
         releaseTasks.removeAll()
-        displayedKeyCodes.removeAll()
+        displayedKeys.removeAll()
     }
 
     private func scheduleRelease(for keyCode: UInt16) {
@@ -148,7 +157,7 @@ final class KeyDisplayModel {
     private func expire(_ keyCode: UInt16) {
         releaseTasks[keyCode]?.cancel()
         releaseTasks[keyCode] = nil
-        displayedKeyCodes.removeAll { $0 == keyCode }
+        displayedKeys.removeAll { $0.keyCode == keyCode }
     }
 }
 
@@ -168,7 +177,11 @@ private nonisolated func keyEventTapCallback(
             model.reenableEventTap()
         } else if type == .keyDown || type == .keyUp {
             let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
-            model.handle(keyCode: keyCode, isDown: type == .keyDown)
+            model.handle(
+                keyCode: keyCode,
+                isDown: type == .keyDown,
+                shiftPressed: event.flags.contains(.maskShift)
+            )
         } else if type == .flagsChanged {
             let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
             model.handleModifier(keyCode: keyCode)
