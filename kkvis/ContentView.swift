@@ -8,8 +8,10 @@ struct ContentView: View {
     @AppStorage("overlay.keyPadding") private var keyPadding = 8.0
     @AppStorage("overlay.edgeMargin") private var edgeMargin = 36.0
     @AppStorage("overlay.releaseDuration") private var releaseDuration = 0.5
+    @AppStorage("overlay.groupDuration") private var groupDuration = 1.5
     @AppStorage("overlay.position") private var positionRawValue = OverlayPosition.bottomCenter.rawValue
     @AppStorage("overlay.characterMode") private var characterModeRawValue = KeyCharacterMode.uppercase.rawValue
+    @AppStorage("overlay.displayStyle") private var displayStyleRawValue = KeyDisplayStyle.keycaps.rawValue
 #endif
 
     var body: some View {
@@ -29,7 +31,9 @@ struct ContentView: View {
             keyPadding: keyPadding,
             edgeMargin: edgeMargin,
             releaseDuration: releaseDuration,
-            characterMode: KeyCharacterMode(rawValue: characterModeRawValue) ?? .uppercase
+            groupDuration: groupDuration,
+            characterMode: KeyCharacterMode(rawValue: characterModeRawValue) ?? .uppercase,
+            displayStyle: KeyDisplayStyle(rawValue: displayStyleRawValue) ?? .keycaps
         )
     }
 
@@ -76,29 +80,56 @@ struct ContentView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 14) {
-                    sectionHeading("显示形式", subtitle: "当前提供一种按键样式")
+                    sectionHeading("显示模式", subtitle: "选择独立键帽或按时间分组")
+
+                    Picker("显示模式", selection: $displayStyleRawValue) {
+                        ForEach(KeyDisplayStyle.allCases) { style in
+                            Text(style.title).tag(style.rawValue)
+                        }
+                    }
+                    .pickerStyle(.segmented)
 
                     HStack(spacing: 16) {
-                        HStack(spacing: 8) {
-                            previewKey("A")
-                            previewKey("⌘")
-                            previewKey("␣")
+                        Group {
+                            if displayStyleRawValue == KeyDisplayStyle.grouped.rawValue {
+                                Text("⌘  A  B  ×2")
+                                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 15)
+                                    .padding(.vertical, 11)
+                                    .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 13))
+                            } else {
+                                HStack(spacing: 8) {
+                                    previewKey("A")
+                                    previewKey("⌘")
+                                    previewKey("␣")
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 12)
+                                .background(.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 14))
+                            }
                         }
-                        .frame(width: 154, height: 80)
-                        .background(.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 14))
+                        .frame(width: 190, height: 80)
 
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("方形键帽")
-                                .font(.headline)
-                            Text("按下即显示，松开后短暂保留")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                            Text(
+                                displayStyleRawValue == KeyDisplayStyle.grouped.rawValue
+                                    ? "按键分组"
+                                    : "方形键帽"
+                            )
+                            .font(.headline)
+                            Text(
+                                displayStyleRawValue == KeyDisplayStyle.grouped.rawValue
+                                    ? "间隔内的按键收集到同一矩形"
+                                    : "每个按键单独显示"
+                            )
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
                             Label("已选择", systemImage: "checkmark.circle.fill")
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(.tint)
                                 .padding(.top, 3)
                         }
-
                         Spacer(minLength: 0)
                     }
                     .padding(14)
@@ -131,6 +162,21 @@ struct ContentView: View {
                     .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
                 }
 
+                if displayStyleRawValue == KeyDisplayStyle.grouped.rawValue {
+                    VStack(alignment: .leading, spacing: 12) {
+                        sectionHeading("分组间隔", subtitle: "连续输入会合并显示，停止输入后自动清空")
+                        settingSlider(
+                            "分组持续",
+                            value: $groupDuration,
+                            range: 0.5...5,
+                            valueLabel: String(format: "%.1f 秒", groupDuration),
+                            step: 0.1
+                        )
+                        .padding(16)
+                        .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
+                    }
+                }
+
                 VStack(alignment: .leading, spacing: 12) {
                     sectionHeading("字符大小写", subtitle: "选择字母和符号的显示方式")
 
@@ -148,18 +194,20 @@ struct ContentView: View {
                 .padding(16)
                 .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
 
-                VStack(alignment: .leading, spacing: 14) {
-                    sectionHeading("按键停留", subtitle: "松开后保留；快速输入时自动替换为最新按键")
+                if displayStyleRawValue == KeyDisplayStyle.keycaps.rawValue {
+                    VStack(alignment: .leading, spacing: 14) {
+                        sectionHeading("按键停留", subtitle: "松开后保留；快速输入时自动替换为最新按键")
 
-                    settingSlider(
-                        "松开后显示",
-                        value: $releaseDuration,
-                        range: 0...2,
-                        valueLabel: String(format: "%.1f 秒", releaseDuration),
-                        step: 0.1
-                    )
-                    .padding(16)
-                    .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
+                        settingSlider(
+                            "松开后显示",
+                            value: $releaseDuration,
+                            range: 0...2,
+                            valueLabel: String(format: "%.1f 秒", releaseDuration),
+                            step: 0.1
+                        )
+                        .padding(16)
+                        .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
+                    }
                 }
 
                 VStack(alignment: .leading, spacing: 14) {
@@ -234,6 +282,8 @@ struct ContentView: View {
         .preferredColorScheme(.dark)
         .onAppear {
             model.setReleaseDuration(overlayConfiguration.releaseDuration)
+            model.setGroupDuration(overlayConfiguration.groupDuration)
+            model.setDisplayStyle(overlayConfiguration.displayStyle)
             overlayController.update(
                 keys: model.displayedKeys,
                 pressedKeyCodes: model.pressedKeyCodes,
@@ -256,6 +306,8 @@ struct ContentView: View {
         }
         .onChange(of: overlayConfiguration) { _, configuration in
             model.setReleaseDuration(configuration.releaseDuration)
+            model.setGroupDuration(configuration.groupDuration)
+            model.setDisplayStyle(configuration.displayStyle)
             overlayController.update(
                 keys: model.displayedKeys,
                 pressedKeyCodes: model.pressedKeyCodes,

@@ -4,11 +4,17 @@ import CoreGraphics
 import Observation
 
 struct DisplayedKey: Identifiable, Equatable {
+    let id: UUID
     let keyCode: UInt16
     let shiftPressed: Bool
     let pressCount: Int
 
-    var id: UInt16 { keyCode }
+    init(id: UUID = UUID(), keyCode: UInt16, shiftPressed: Bool, pressCount: Int) {
+        self.id = id
+        self.keyCode = keyCode
+        self.shiftPressed = shiftPressed
+        self.pressCount = pressCount
+    }
 }
 
 @MainActor
@@ -18,11 +24,14 @@ final class KeyDisplayModel {
     private(set) var pressedKeyCodes: [UInt16] = []
     private(set) var displayedKeys: [DisplayedKey] = []
     var showPermissionAlert = false
+    private(set) var displayStyle = KeyDisplayStyle.keycaps
 
     @ObservationIgnored private var eventTap: CFMachPort?
     @ObservationIgnored private var runLoopSource: CFRunLoopSource?
     @ObservationIgnored private var releaseTasks: [UInt16: Task<Void, Never>] = [:]
+    @ObservationIgnored private var groupClearTask: Task<Void, Never>?
     @ObservationIgnored private var releaseDuration = 0.5
+    @ObservationIgnored private var groupDuration = 1.5
     @ObservationIgnored private var pressCounts: [UInt16: Int] = [:]
     @ObservationIgnored private var releaseTimes: [UInt16: TimeInterval] = [:]
     @ObservationIgnored private var lastCharacterKeyCode: UInt16?
@@ -81,6 +90,8 @@ final class KeyDisplayModel {
         }
         releaseTasks.values.forEach { $0.cancel() }
         releaseTasks.removeAll()
+        groupClearTask?.cancel()
+        groupClearTask = nil
         pressedKeyCodes.removeAll()
         displayedKeys.removeAll()
         pressCounts.removeAll()
@@ -108,31 +119,42 @@ final class KeyDisplayModel {
         }
     }
 
+    func setGroupDuration(_ duration: Double) {
+        let duration = min(max(duration, 0.5), 5)
+        guard duration != groupDuration else { return }
+        groupDuration = duration
+        guard displayStyle == .grouped, pressedKeyCodes.isEmpty, !displayedKeys.isEmpty else { return }
+        scheduleGroupClear()
+    }
+
+    func setDisplayStyle(_ style: KeyDisplayStyle) {
+        guard displayStyle != style else { return }
+        displayStyle = style
+        releaseTasks.values.forEach { $0.cancel() }
+        releaseTasks.removeAll()
+        groupClearTask?.cancel()
+        groupClearTask = nil
+        displayedKeys.removeAll()
+        pressCounts.removeAll()
+        releaseTimes.removeAll()
+        lastCharacterKeyCode = nil
+    }
+
     fileprivate func handle(keyCode: UInt16, isDown: Bool, shiftPressed: Bool = false) {
         if isDown {
             guard !pressedKeyCodes.contains(keyCode) else { return }
 
-            if !Self.modifierKeyCodes.contains(keyCode) {
-                if lastCharacterKeyCode != keyCode {
-                    let previousCharacterKeys = pressCounts.keys.filter {
-                        !Self.modifierKeyCodes.contains($0) && $0 != keyCode
-                    }
-                    previousCharacterKeys.forEach {
-                        pressCounts.removeValue(forKey: $0)
-                        releaseTimes.removeValue(forKey: $0)
-                    }
-                    displayedKeys = displayedKeys.map {
-                        guard !Self.modifierKeyCodes.contains($0.keyCode), $0.keyCode != keyCode else {
-                            return $0
-                        }
-                        return DisplayedKey(keyCode: $0.keyCode, shiftPressed: $0.shiftPressed, pressCount: 1)
-                    }
-                }
+            let isModifier = Self.modifierKeyCodes.contains(keyCode)
+            let previousCharacterKeyCode = lastCharacterKeyCode
+            if !isModifier {
                 lastCharacterKeyCode = keyCode
             }
 
-            if pressedKeyCodes.isEmpty {
+            if displayStyle == .keycaps, pressedKeyCodes.isEmpty {
                 clearReleasedKeys()
+            } else if displayStyle == .grouped {
+                groupClearTask?.cancel()
+                groupClearTask = nil
             } else {
                 releaseTasks[keyCode]?.cancel()
                 releaseTasks[keyCode] = nil
@@ -141,27 +163,52 @@ final class KeyDisplayModel {
             let now = ProcessInfo.processInfo.systemUptime
             let previousRelease = releaseTimes.removeValue(forKey: keyCode)
             let previousCount = pressCounts[keyCode] ?? 0
-            let pressCount = previousRelease.map { now - $0 <= releaseDuration } == true
-                ? previousCount + 1
-                : 1
+            let repeatWindow = displayStyle == .grouped ? groupDuration : releaseDuration
+            let isWithinRepeatWindow = previousRelease.map { now - $0 <= repeatWindow } == true
+            let isRepeat: Bool
+            if displayStyle == .grouped {
+                isRepeat = displayedKeys.last?.keyCode == keyCode && isWithinRepeatWindow
+            } else {
+                isRepeat = (isModifier || previousCharacterKeyCode == keyCode) && isWithinRepeatWindow
+            }
+            let pressCount = isRepeat ? previousCount + 1 : 1
             pressCounts[keyCode] = pressCount
             pressedKeyCodes.append(keyCode)
-            if let index = displayedKeys.firstIndex(where: { $0.keyCode == keyCode }) {
+
+            let key = DisplayedKey(keyCode: keyCode, shiftPressed: shiftPressed, pressCount: pressCount)
+            if displayStyle == .grouped {
+                if isRepeat, let lastKey = displayedKeys.last {
+                    displayedKeys[displayedKeys.count - 1] = DisplayedKey(
+                        id: lastKey.id,
+                        keyCode: keyCode,
+                        shiftPressed: shiftPressed,
+                        pressCount: pressCount
+                    )
+                } else {
+                    displayedKeys.append(key)
+                }
+            } else if let index = displayedKeys.firstIndex(where: { $0.keyCode == keyCode }) {
                 displayedKeys[index] = DisplayedKey(
+                    id: displayedKeys[index].id,
                     keyCode: keyCode,
                     shiftPressed: shiftPressed,
                     pressCount: pressCount
                 )
             } else {
-                displayedKeys.append(
-                    DisplayedKey(keyCode: keyCode, shiftPressed: shiftPressed, pressCount: pressCount)
-                )
+                displayedKeys.append(key)
             }
         } else {
             guard pressedKeyCodes.contains(keyCode) else { return }
             pressedKeyCodes.removeAll { $0 == keyCode }
             releaseTimes[keyCode] = ProcessInfo.processInfo.systemUptime
-            scheduleRelease(for: keyCode)
+
+            if displayStyle == .grouped {
+                if pressedKeyCodes.isEmpty {
+                    scheduleGroupClear()
+                }
+            } else {
+                scheduleRelease(for: keyCode)
+            }
         }
     }
 
@@ -183,6 +230,24 @@ final class KeyDisplayModel {
         releaseTasks.values.forEach { $0.cancel() }
         releaseTasks.removeAll()
         displayedKeys.removeAll()
+    }
+
+    private func scheduleGroupClear() {
+        groupClearTask?.cancel()
+        let delay = UInt64(groupDuration * 1_000_000_000)
+        groupClearTask = Task { @MainActor [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: delay)
+            } catch {
+                return
+            }
+            guard let self, !Task.isCancelled, self.pressedKeyCodes.isEmpty else { return }
+            self.displayedKeys.removeAll()
+            self.groupClearTask = nil
+            self.pressCounts.removeAll()
+            self.releaseTimes.removeAll()
+            self.lastCharacterKeyCode = nil
+        }
     }
 
     private func scheduleRelease(for keyCode: UInt16, after duration: Double? = nil) {

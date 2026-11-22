@@ -61,13 +61,29 @@ enum KeyCharacterMode: String, CaseIterable, Identifiable {
     }
 }
 
+enum KeyDisplayStyle: String, CaseIterable, Identifiable {
+    case keycaps
+    case grouped
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .keycaps: "独立键帽"
+        case .grouped: "按键分组"
+        }
+    }
+}
+
 struct KeyOverlayConfiguration: Equatable {
     var position: OverlayPosition
     var fontSize: CGFloat
     var keyPadding: CGFloat
     var edgeMargin: CGFloat
     var releaseDuration: Double
+    var groupDuration: Double
     var characterMode: KeyCharacterMode
+    var displayStyle: KeyDisplayStyle
 }
 
 @MainActor
@@ -81,7 +97,9 @@ private final class KeyOverlayPresentation {
         keyPadding: 8,
         edgeMargin: 36,
         releaseDuration: 0.5,
-        characterMode: .uppercase
+        groupDuration: 1.5,
+        characterMode: .uppercase,
+        displayStyle: .keycaps
     )
 
     var visibleKeys: [DisplayedKey] {
@@ -90,6 +108,51 @@ private final class KeyOverlayPresentation {
             [54, 55, 58, 59, 61, 62, 63].contains($0)
         }
         return hasOtherModifier ? keys : keys.filter { ![56, 60].contains($0.keyCode) }
+    }
+}
+
+private enum KeyOverlayLayout {
+    static func spacing(between first: DisplayedKey, and second: DisplayedKey) -> CGFloat {
+        if KeyLabel.isModifier(first.keyCode) || KeyLabel.isModifier(second.keyCode) {
+            return 6
+        }
+        return 1
+    }
+
+    static func size(for keys: [DisplayedKey], configuration: KeyOverlayConfiguration) -> NSSize {
+        if configuration.displayStyle == .grouped {
+            let horizontalPadding = configuration.keyPadding + 10
+            let verticalPadding = configuration.keyPadding + 6
+            let textWidth = keys.reduce(CGFloat.zero) { total, key in
+                let label = KeyLabel.name(for: key, mode: configuration.characterMode)
+                let badgeCount = key.pressCount >= 2 ? ("×\(key.pressCount)" as NSString).length : 0
+                let textCount = (label as NSString).length + badgeCount
+                return total + CGFloat(textCount) * configuration.fontSize * 0.62
+                    + (badgeCount > 0 ? 3 : 0)
+            }
+            let spacing = keys.indices.dropFirst().reduce(CGFloat.zero) { total, index in
+                total + Self.spacing(
+                    between: keys[index - 1],
+                    and: keys[index]
+                )
+            }
+            return NSSize(
+                width: max(80, textWidth + spacing + horizontalPadding * 2),
+                height: configuration.fontSize + verticalPadding * 2
+            )
+        }
+
+        let keySize = configuration.fontSize + configuration.keyPadding * 2 + 12
+        let spacing = keys.indices.dropFirst().reduce(CGFloat.zero) { total, index in
+            total + Self.spacing(
+                between: keys[index - 1],
+                and: keys[index]
+            )
+        }
+        return NSSize(
+            width: CGFloat(keys.count) * keySize + spacing + 20,
+            height: keySize + 20
+        )
     }
 }
 
@@ -115,14 +178,7 @@ final class KeyOverlayController {
         }
 
         let panel = makePanelIfNeeded()
-        let keySize = configuration.fontSize + configuration.keyPadding * 2 + 12
-        let keySpacing: CGFloat = 8
-        let panelWidth = CGFloat(visibleKeys.count) * keySize
-            + CGFloat(max(0, visibleKeys.count - 1)) * keySpacing
-            + 20
-        let panelHeight = keySize + 20
-
-        let panelSize = NSSize(width: panelWidth, height: panelHeight)
+        let panelSize = KeyOverlayLayout.size(for: visibleKeys, configuration: configuration)
         if panel.frame.size != panelSize {
             panel.setContentSize(panelSize)
         }
@@ -137,27 +193,29 @@ final class KeyOverlayController {
     }
 
     private func position(_ panel: NSPanel, on screen: NSScreen, configuration: KeyOverlayConfiguration) {
-        let frame = screen.visibleFrame
-        let margin = min(configuration.edgeMargin, max(0, min(frame.width - panel.frame.width, frame.height - panel.frame.height)))
+        let screenFrame = screen.frame
+        let visibleFrame = screen.visibleFrame
+        let horizontalMargin = min(configuration.edgeMargin, max(0, (screenFrame.width - panel.frame.width) / 2))
+        let verticalMargin = min(configuration.edgeMargin, max(0, (visibleFrame.height - panel.frame.height) / 2))
 
         let x: CGFloat
         switch configuration.position {
         case .topLeft, .centerLeft, .bottomLeft:
-            x = frame.minX + margin
+            x = screenFrame.minX + horizontalMargin
         case .topCenter, .center, .bottomCenter:
-            x = frame.midX - panel.frame.width / 2
+            x = screenFrame.midX - panel.frame.width / 2
         case .topRight, .centerRight, .bottomRight:
-            x = frame.maxX - panel.frame.width - margin
+            x = screenFrame.maxX - panel.frame.width - horizontalMargin
         }
 
         let y: CGFloat
         switch configuration.position {
         case .topLeft, .topCenter, .topRight:
-            y = frame.maxY - panel.frame.height - margin
+            y = visibleFrame.maxY - panel.frame.height - verticalMargin
         case .centerLeft, .center, .centerRight:
-            y = frame.midY - panel.frame.height / 2
+            y = visibleFrame.midY - panel.frame.height / 2
         case .bottomLeft, .bottomCenter, .bottomRight:
-            y = frame.minY + margin
+            y = visibleFrame.minY + verticalMargin
         }
 
         panel.setFrameOrigin(NSPoint(x: x, y: y))
@@ -194,55 +252,107 @@ private struct KeyOverlayView: View {
 
     var body: some View {
         let configuration = presentation.configuration
-        let keySize = configuration.fontSize + configuration.keyPadding * 2 + 12
-        let keySpacing: CGFloat = 8
         let visibleKeys = presentation.visibleKeys
-        let panelWidth = CGFloat(visibleKeys.count) * keySize
-            + CGFloat(max(0, visibleKeys.count - 1)) * keySpacing
-            + 20
-        let panelHeight = keySize + 20
-
-        HStack(spacing: keySpacing) {
-            ForEach(visibleKeys) { key in
-                Text(KeyLabel.name(for: key, mode: configuration.characterMode))
-                    .font(.system(size: configuration.fontSize, weight: .semibold, design: .rounded))
-                    .monospaced()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.35)
-                    .foregroundStyle(.white)
-                    .padding(configuration.keyPadding)
-                    .frame(width: keySize, height: keySize)
-                    .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: keySize * 0.25))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: keySize * 0.25)
-                            .strokeBorder(.white.opacity(0.22), lineWidth: 1)
+        let panelSize = KeyOverlayLayout.size(for: visibleKeys, configuration: configuration)
+        Group {
+            if configuration.displayStyle == .grouped {
+                HStack(spacing: 0) {
+                    ForEach(Array(visibleKeys.enumerated()), id: \.element.id) { index, key in
+                        groupedKey(key, configuration: configuration)
+                            .padding(
+                                .leading,
+                                index == 0
+                                    ? 0
+                                    : KeyOverlayLayout.spacing(
+                                        between: visibleKeys[index - 1],
+                                        and: key
+                                    )
+                            )
                     }
-                    .shadow(color: .black.opacity(0.24), radius: 8, y: 3)
-                    .overlay(alignment: .topTrailing) {
-                        if key.pressCount >= 2 {
-                            Text("\(key.pressCount)")
-                                .font(.system(size: 10, weight: .bold, design: .rounded))
-                                .monospacedDigit()
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 2)
-                                .background(Color.accentColor, in: Capsule())
-                                .overlay {
-                                    Capsule()
-                                        .strokeBorder(.white.opacity(0.8), lineWidth: 0.75)
-                                }
-                                .offset(x: 5, y: -5)
-                                .zIndex(1)
-                        }
+                }
+                .padding(.horizontal, configuration.keyPadding + 10)
+                .padding(.vertical, configuration.keyPadding + 6)
+                .background(.black.opacity(0.76), in: RoundedRectangle(cornerRadius: 16))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 16)
+                        .strokeBorder(.white.opacity(0.22), lineWidth: 1)
+                }
+            } else {
+                let keySize = configuration.fontSize + configuration.keyPadding * 2 + 12
+                HStack(spacing: 0) {
+                    ForEach(Array(visibleKeys.enumerated()), id: \.element.id) { index, key in
+                        Text(KeyLabel.name(for: key, mode: configuration.characterMode))
+                            .font(.system(size: configuration.fontSize, weight: .semibold, design: .rounded))
+                            .monospaced()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.35)
+                            .foregroundStyle(.white)
+                            .padding(configuration.keyPadding)
+                            .frame(width: keySize, height: keySize)
+                            .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: keySize * 0.25))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: keySize * 0.25)
+                                    .strokeBorder(.white.opacity(0.22), lineWidth: 1)
+                            }
+                            .shadow(color: .black.opacity(0.24), radius: 8, y: 3)
+                            .overlay(alignment: .topTrailing) {
+                                repeatBadge(for: key)
+                            }
+                            .padding(
+                                .leading,
+                                index == 0
+                                    ? 0
+                                    : KeyOverlayLayout.spacing(
+                                        between: visibleKeys[index - 1],
+                                        and: key
+                                    )
+                            )
                     }
+                }
             }
         }
-        .frame(width: panelWidth, height: panelHeight)
+        .frame(width: panelSize.width, height: panelSize.height)
         .background(.clear)
+    }
+
+    private func groupedKey(_ key: DisplayedKey, configuration: KeyOverlayConfiguration) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 3) {
+            Text(KeyLabel.name(for: key, mode: configuration.characterMode))
+                .font(.system(size: configuration.fontSize, weight: .semibold, design: .rounded))
+                .monospaced()
+            if key.pressCount >= 2 {
+                Text("×\(key.pressCount)")
+                    .font(.system(size: max(9, configuration.fontSize * 0.58), weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.accentColor)
+            }
+        }
+        .foregroundStyle(.white)
+    }
+
+    @ViewBuilder
+    private func repeatBadge(for key: DisplayedKey) -> some View {
+        if key.pressCount >= 2 {
+            Text("×\(key.pressCount)")
+                .font(.system(size: 9, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 2)
+                .background(Color.accentColor, in: Capsule())
+                .overlay {
+                    Capsule()
+                        .strokeBorder(.white.opacity(0.8), lineWidth: 0.75)
+                }
+                .offset(x: 5, y: -5)
+                .zIndex(1)
+        }
     }
 }
 
 private enum KeyLabel {
+    private static let modifierKeyCodes: Set<UInt16> = [54, 55, 56, 57, 58, 59, 60, 61, 62, 63]
+
     private static let labels: [UInt16: String] = [
         0: "A", 1: "S", 2: "D", 3: "F", 4: "H", 5: "G", 6: "Z", 7: "X",
         8: "C", 9: "V", 11: "B", 12: "Q", 13: "W", 14: "E", 15: "R", 16: "Y",
@@ -290,6 +400,10 @@ private enum KeyLabel {
             return shiftedSymbols[key.keyCode] ?? label
         }
         return label
+    }
+
+    static func isModifier(_ keyCode: UInt16) -> Bool {
+        modifierKeyCodes.contains(keyCode)
     }
 }
 #endif
