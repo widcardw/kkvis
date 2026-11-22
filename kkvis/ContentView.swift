@@ -1,17 +1,281 @@
 import SwiftUI
-import Playgrounds
 
 struct ContentView: View {
+#if os(macOS)
+    @Bindable var model: KeyDisplayModel
+    let overlayController: KeyOverlayController
+    @AppStorage("overlay.keyFontSize") private var keyFontSize = 20.0
+    @AppStorage("overlay.keyPadding") private var keyPadding = 8.0
+    @AppStorage("overlay.edgeMargin") private var edgeMargin = 36.0
+    @AppStorage("overlay.position") private var positionRawValue = OverlayPosition.bottomCenter.rawValue
+#endif
+
     var body: some View {
-        Text("Hello, world!")
+#if os(macOS)
+        settingsView
+#else
+        Text("按键可视化仅支持 macOS")
             .padding()
+#endif
     }
-}
 
-#Preview {
-    ContentView()
-}
+#if os(macOS)
+    private var overlayConfiguration: KeyOverlayConfiguration {
+        KeyOverlayConfiguration(
+            position: OverlayPosition(rawValue: positionRawValue) ?? .bottomCenter,
+            fontSize: keyFontSize,
+            keyPadding: keyPadding,
+            edgeMargin: edgeMargin
+        )
+    }
 
-#Playground {
-    _ = 1 + 2
+    private var settingsView: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                header
+
+                HStack(spacing: 14) {
+                    Image(systemName: model.isMonitoring ? "record.circle.fill" : "record.circle")
+                        .font(.system(size: 20, weight: .medium))
+                        .foregroundStyle(model.isMonitoring ? Color.green : Color.secondary)
+                        .frame(width: 46, height: 46)
+                        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(model.isMonitoring ? "按键显示已开启" : "按键显示已关闭")
+                            .font(.headline)
+                        Text(model.isMonitoring ? "按下的按键会显示在桌面上" : "开启后即可在桌面上查看按键演示")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer()
+
+                    Button {
+                        if model.isMonitoring {
+                            model.stopMonitoring()
+                        } else {
+                            model.startMonitoring()
+                        }
+                    } label: {
+                        Text(model.isMonitoring ? "停止显示" : "开始显示")
+                            .frame(minWidth: 92)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(model.isMonitoring ? .white.opacity(0.14) : .accentColor)
+                }
+                .padding(18)
+                .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 18))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 18)
+                        .strokeBorder(.white.opacity(0.08), lineWidth: 1)
+                }
+
+                VStack(alignment: .leading, spacing: 14) {
+                    sectionHeading("显示形式", subtitle: "当前提供一种按键样式")
+
+                    HStack(spacing: 16) {
+                        HStack(spacing: 8) {
+                            previewKey("A")
+                            previewKey("⌘")
+                            previewKey("␣")
+                        }
+                        .frame(width: 154, height: 80)
+                        .background(.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 14))
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("方形键帽")
+                                .font(.headline)
+                            Text("按下时出现，松开时立即消失")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                            Label("已选择", systemImage: "checkmark.circle.fill")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.tint)
+                                .padding(.top, 3)
+                        }
+
+                        Spacer(minLength: 0)
+                    }
+                    .padding(14)
+                    .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 16)
+                            .strokeBorder(Color.accentColor.opacity(0.6), lineWidth: 1)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 14) {
+                    sectionHeading("键帽外观", subtitle: "调整后会立即应用到屏幕显示")
+
+                    VStack(spacing: 16) {
+                        settingSlider(
+                            "字体大小",
+                            value: $keyFontSize,
+                            range: 12...36,
+                            valueLabel: "\(Int(keyFontSize)) pt"
+                        )
+
+                        settingSlider(
+                            "内边距",
+                            value: $keyPadding,
+                            range: 0...18,
+                            valueLabel: "\(Int(keyPadding)) pt"
+                        )
+                    }
+                    .padding(16)
+                    .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
+                }
+
+                VStack(alignment: .leading, spacing: 14) {
+                    sectionHeading("显示位置", subtitle: "选择相对主屏幕可用区域的位置")
+
+                    HStack(spacing: 18) {
+                        LazyVGrid(
+                            columns: Array(repeating: GridItem(.fixed(34), spacing: 5), count: 3),
+                            spacing: 5
+                        ) {
+                            ForEach(OverlayPosition.allCases) { position in
+                                let isSelected = position.rawValue == positionRawValue
+                                Button {
+                                    positionRawValue = position.rawValue
+                                } label: {
+                                    Image(systemName: position.symbol)
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(isSelected ? .white : .secondary)
+                                        .frame(width: 34, height: 34)
+                                        .background(
+                                            isSelected ? Color.accentColor : .white.opacity(0.06),
+                                            in: RoundedRectangle(cornerRadius: 8)
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                                .help(position.title)
+                                .accessibilityLabel(position.title)
+                            }
+                        }
+
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(OverlayPosition(rawValue: positionRawValue)?.title ?? "下方居中")
+                                .font(.subheadline.weight(.semibold))
+                            Text("按键浮层会固定在所选位置")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(14)
+                    .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        settingSlider(
+                            "距屏幕边缘",
+                            value: $edgeMargin,
+                            range: 0...160,
+                            valueLabel: "\(Int(edgeMargin)) pt"
+                        )
+                        Text("边距仅对靠边的位置生效")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(16)
+                    .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
+                }
+
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "hand.raised")
+                        .foregroundStyle(.secondary)
+                    Text("仅在你开启时实时监听按键，不读取或保存输入内容。首次使用需要在系统设置中允许“输入监控”。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.top, 4)
+            }
+            .padding(26)
+        }
+        .frame(minWidth: 620, idealWidth: 680, minHeight: 640, idealHeight: 820)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .preferredColorScheme(.dark)
+        .onChange(of: model.pressedKeyCodes) { _, keyCodes in
+            overlayController.update(keyCodes: keyCodes, configuration: overlayConfiguration)
+        }
+        .onChange(of: overlayConfiguration) { _, configuration in
+            overlayController.update(keyCodes: model.pressedKeyCodes, configuration: configuration)
+        }
+        .alert("需要“输入监控”权限", isPresented: $model.showPermissionAlert) {
+            Button("打开系统设置") {
+                model.openInputMonitoringSettings()
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("允许 kkvis 在系统设置的“隐私与安全性 → 输入监控”中访问按键事件，然后返回并重新开启显示。")
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "keyboard")
+                .font(.system(size: 24, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 54, height: 54)
+                .background(
+                    LinearGradient(
+                        colors: [Color.accentColor, Color.accentColor.opacity(0.62)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    in: RoundedRectangle(cornerRadius: 16)
+                )
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("按键可视化")
+                    .font(.system(size: 24, weight: .bold))
+                Text("为演示与录屏实时展示键盘操作")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func sectionHeading(_ title: String, subtitle: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.headline)
+            Text(subtitle)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func settingSlider(
+        _ title: String,
+        value: Binding<Double>,
+        range: ClosedRange<Double>,
+        valueLabel: String
+    ) -> some View {
+        HStack(spacing: 12) {
+            Text(title)
+                .font(.subheadline)
+                .frame(width: 104, alignment: .leading)
+            Slider(value: value, in: range, step: 1)
+            Text(valueLabel)
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(width: 48, alignment: .trailing)
+        }
+    }
+
+    private func previewKey(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 13, weight: .semibold, design: .rounded))
+            .foregroundStyle(.white)
+            .frame(width: 38, height: 38)
+            .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
+            .overlay {
+                RoundedRectangle(cornerRadius: 9)
+                    .strokeBorder(.white.opacity(0.18), lineWidth: 1)
+            }
+    }
+#endif
 }
