@@ -8,10 +8,13 @@ import Observation
 final class KeyDisplayModel {
     private(set) var isMonitoring = false
     private(set) var pressedKeyCodes: [UInt16] = []
+    private(set) var displayedKeyCodes: [UInt16] = []
     var showPermissionAlert = false
 
     @ObservationIgnored private var eventTap: CFMachPort?
     @ObservationIgnored private var runLoopSource: CFRunLoopSource?
+    @ObservationIgnored private var releaseTasks: [UInt16: Task<Void, Never>] = [:]
+    @ObservationIgnored private var releaseDuration = 0.5
 
     func startMonitoring() {
         guard CGPreflightListenEventAccess() || CGRequestListenEventAccess() else {
@@ -24,7 +27,9 @@ final class KeyDisplayModel {
             return
         }
 
-        let eventMask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue)
+        let eventMask = (1 << CGEventType.keyDown.rawValue)
+            | (1 << CGEventType.keyUp.rawValue)
+            | (1 << CGEventType.flagsChanged.rawValue)
         guard let eventTap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
@@ -61,7 +66,10 @@ final class KeyDisplayModel {
             CFMachPortInvalidate(eventTap)
             self.eventTap = nil
         }
+        releaseTasks.values.forEach { $0.cancel() }
+        releaseTasks.removeAll()
         pressedKeyCodes.removeAll()
+        displayedKeyCodes.removeAll()
     }
 
     func openInputMonitoringSettings() {
@@ -71,18 +79,76 @@ final class KeyDisplayModel {
         NSWorkspace.shared.open(url)
     }
 
+    func setReleaseDuration(_ duration: Double) {
+        releaseDuration = min(max(duration, 0), 2)
+    }
+
     fileprivate func handle(keyCode: UInt16, isDown: Bool) {
         if isDown {
             guard !pressedKeyCodes.contains(keyCode) else { return }
+
+            if pressedKeyCodes.isEmpty {
+                clearReleasedKeys()
+            } else {
+                releaseTasks[keyCode]?.cancel()
+                releaseTasks[keyCode] = nil
+            }
+
             pressedKeyCodes.append(keyCode)
+            if !displayedKeyCodes.contains(keyCode) {
+                displayedKeyCodes.append(keyCode)
+            }
         } else {
+            guard pressedKeyCodes.contains(keyCode) else { return }
             pressedKeyCodes.removeAll { $0 == keyCode }
+            scheduleRelease(for: keyCode)
+        }
+    }
+
+    fileprivate func handleModifier(keyCode: UInt16) {
+        if keyCode == 57 {
+            handle(keyCode: keyCode, isDown: true)
+            handle(keyCode: keyCode, isDown: false)
+        } else {
+            handle(keyCode: keyCode, isDown: !pressedKeyCodes.contains(keyCode))
         }
     }
 
     fileprivate func reenableEventTap() {
         guard isMonitoring, let eventTap else { return }
         CGEvent.tapEnable(tap: eventTap, enable: true)
+    }
+
+    private func clearReleasedKeys() {
+        releaseTasks.values.forEach { $0.cancel() }
+        releaseTasks.removeAll()
+        displayedKeyCodes.removeAll()
+    }
+
+    private func scheduleRelease(for keyCode: UInt16) {
+        releaseTasks[keyCode]?.cancel()
+
+        guard releaseDuration > 0 else {
+            expire(keyCode)
+            return
+        }
+
+        let delay = UInt64(releaseDuration * 1_000_000_000)
+        releaseTasks[keyCode] = Task { @MainActor [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: delay)
+            } catch {
+                return
+            }
+            guard let self, !Task.isCancelled, !self.pressedKeyCodes.contains(keyCode) else { return }
+            self.expire(keyCode)
+        }
+    }
+
+    private func expire(_ keyCode: UInt16) {
+        releaseTasks[keyCode]?.cancel()
+        releaseTasks[keyCode] = nil
+        displayedKeyCodes.removeAll { $0 == keyCode }
     }
 }
 
@@ -103,6 +169,9 @@ private nonisolated func keyEventTapCallback(
         } else if type == .keyDown || type == .keyUp {
             let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
             model.handle(keyCode: keyCode, isDown: type == .keyDown)
+        } else if type == .flagsChanged {
+            let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
+            model.handleModifier(keyCode: keyCode)
         }
     }
 

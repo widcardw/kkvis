@@ -7,6 +7,7 @@ struct ContentView: View {
     @AppStorage("overlay.keyFontSize") private var keyFontSize = 20.0
     @AppStorage("overlay.keyPadding") private var keyPadding = 8.0
     @AppStorage("overlay.edgeMargin") private var edgeMargin = 36.0
+    @AppStorage("overlay.releaseDuration") private var releaseDuration = 0.5
     @AppStorage("overlay.position") private var positionRawValue = OverlayPosition.bottomCenter.rawValue
 #endif
 
@@ -25,7 +26,8 @@ struct ContentView: View {
             position: OverlayPosition(rawValue: positionRawValue) ?? .bottomCenter,
             fontSize: keyFontSize,
             keyPadding: keyPadding,
-            edgeMargin: edgeMargin
+            edgeMargin: edgeMargin,
+            releaseDuration: releaseDuration
         )
     }
 
@@ -86,7 +88,7 @@ struct ContentView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("方形键帽")
                                 .font(.headline)
-                            Text("按下时出现，松开时立即消失")
+                            Text("按下即显示，松开后短暂保留")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                             Label("已选择", systemImage: "checkmark.circle.fill")
@@ -123,6 +125,20 @@ struct ContentView: View {
                             valueLabel: "\(Int(keyPadding)) pt"
                         )
                     }
+                    .padding(16)
+                    .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
+                }
+
+                VStack(alignment: .leading, spacing: 14) {
+                    sectionHeading("按键停留", subtitle: "松开后保留；快速输入时自动替换为最新按键")
+
+                    settingSlider(
+                        "松开后显示",
+                        value: $releaseDuration,
+                        range: 0...2,
+                        valueLabel: String(format: "%.1f 秒", releaseDuration),
+                        step: 0.1
+                    )
                     .padding(16)
                     .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
                 }
@@ -197,11 +213,16 @@ struct ContentView: View {
         .frame(minWidth: 620, idealWidth: 680, minHeight: 640, idealHeight: 820)
         .background(Color(nsColor: .windowBackgroundColor))
         .preferredColorScheme(.dark)
-        .onChange(of: model.pressedKeyCodes) { _, keyCodes in
+        .onAppear {
+            model.setReleaseDuration(overlayConfiguration.releaseDuration)
+            overlayController.update(keyCodes: model.displayedKeyCodes, configuration: overlayConfiguration)
+        }
+        .onChange(of: model.displayedKeyCodes) { _, keyCodes in
             overlayController.update(keyCodes: keyCodes, configuration: overlayConfiguration)
         }
         .onChange(of: overlayConfiguration) { _, configuration in
-            overlayController.update(keyCodes: model.pressedKeyCodes, configuration: configuration)
+            model.setReleaseDuration(configuration.releaseDuration)
+            overlayController.update(keyCodes: model.displayedKeyCodes, configuration: configuration)
         }
         .alert("需要“输入监控”权限", isPresented: $model.showPermissionAlert) {
             Button("打开系统设置") {
@@ -252,13 +273,14 @@ struct ContentView: View {
         _ title: String,
         value: Binding<Double>,
         range: ClosedRange<Double>,
-        valueLabel: String
+        valueLabel: String,
+        step: Double = 1
     ) -> some View {
         HStack(spacing: 12) {
             Text(title)
                 .font(.subheadline)
                 .frame(width: 104, alignment: .leading)
-            Slider(value: value, in: range, step: 1)
+            Slider(value: value, in: range, step: step)
             Text(valueLabel)
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)

@@ -50,14 +50,32 @@ struct KeyOverlayConfiguration: Equatable {
     var fontSize: CGFloat
     var keyPadding: CGFloat
     var edgeMargin: CGFloat
+    var releaseDuration: Double
+}
+
+@MainActor
+@Observable
+private final class KeyOverlayPresentation {
+    var keyCodes: [UInt16] = []
+    var configuration = KeyOverlayConfiguration(
+        position: .bottomCenter,
+        fontSize: 20,
+        keyPadding: 8,
+        edgeMargin: 36,
+        releaseDuration: 0.5
+    )
 }
 
 @MainActor
 @Observable
 final class KeyOverlayController {
     @ObservationIgnored private var panel: NSPanel?
+    @ObservationIgnored private var presentation = KeyOverlayPresentation()
 
     func update(keyCodes: [UInt16], configuration: KeyOverlayConfiguration) {
+        presentation.configuration = configuration
+        presentation.keyCodes = keyCodes
+
         guard !keyCodes.isEmpty else {
             panel?.orderOut(nil)
             return
@@ -71,23 +89,18 @@ final class KeyOverlayController {
             + 20
         let panelHeight = keySize + 20
 
-        panel.contentView = NSHostingView(
-            rootView: KeyOverlayView(
-                keyCodes: keyCodes,
-                configuration: configuration,
-                keySize: keySize,
-                keySpacing: keySpacing,
-                panelWidth: panelWidth,
-                panelHeight: panelHeight
-            )
-        )
-        panel.setContentSize(NSSize(width: panelWidth, height: panelHeight))
+        let panelSize = NSSize(width: panelWidth, height: panelHeight)
+        if panel.frame.size != panelSize {
+            panel.setContentSize(panelSize)
+        }
 
         if let screen = NSScreen.screens.first(where: { $0.frame.origin == .zero }) ?? NSScreen.screens.first {
             position(panel, on: screen, configuration: configuration)
         }
 
-        panel.orderFrontRegardless()
+        if !panel.isVisible {
+            panel.orderFrontRegardless()
+        }
     }
 
     private func position(_ panel: NSPanel, on screen: NSScreen, configuration: KeyOverlayConfiguration) {
@@ -137,22 +150,26 @@ final class KeyOverlayController {
         panel.ignoresMouseEvents = true
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
+        panel.contentView = NSHostingView(rootView: KeyOverlayView(presentation: presentation))
         self.panel = panel
         return panel
     }
 }
 
 private struct KeyOverlayView: View {
-    let keyCodes: [UInt16]
-    let configuration: KeyOverlayConfiguration
-    let keySize: CGFloat
-    let keySpacing: CGFloat
-    let panelWidth: CGFloat
-    let panelHeight: CGFloat
+    @Bindable var presentation: KeyOverlayPresentation
 
     var body: some View {
+        let configuration = presentation.configuration
+        let keySize = configuration.fontSize + configuration.keyPadding * 2 + 12
+        let keySpacing: CGFloat = 8
+        let panelWidth = CGFloat(presentation.keyCodes.count) * keySize
+            + CGFloat(max(0, presentation.keyCodes.count - 1)) * keySpacing
+            + 20
+        let panelHeight = keySize + 20
+
         HStack(spacing: keySpacing) {
-            ForEach(keyCodes, id: \.self) { keyCode in
+            ForEach(presentation.keyCodes, id: \.self) { keyCode in
                 Text(KeyLabel.name(for: keyCode))
                     .font(.system(size: configuration.fontSize, weight: .semibold, design: .rounded))
                     .monospaced()
