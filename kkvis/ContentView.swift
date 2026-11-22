@@ -6,7 +6,7 @@ struct ContentView: View {
     let overlayController: KeyOverlayController
     @AppStorage("overlay.keyFontSize") private var keyFontSize = 20.0
     @AppStorage("overlay.keyPadding") private var keyPadding = 8.0
-    @AppStorage("overlay.keycapSpacing") private var keycapSpacing = 0.0
+    @AppStorage("overlay.keycapSpacing") private var keycapSpacing = 6.0
     @AppStorage("overlay.edgeMargin") private var edgeMargin = 36.0
     @AppStorage("overlay.releaseDuration") private var releaseDuration = 0.5
     @AppStorage("overlay.groupDuration") private var groupDuration = 1.5

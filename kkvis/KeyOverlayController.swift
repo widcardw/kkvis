@@ -97,7 +97,7 @@ private final class KeyOverlayPresentation {
         position: .bottomCenter,
         fontSize: 20,
         keyPadding: 8,
-        keycapSpacing: 0,
+        keycapSpacing: 6,
         edgeMargin: 36,
         releaseDuration: 0.5,
         groupDuration: 1.5,
@@ -142,11 +142,7 @@ private enum KeyOverlayLayout {
             let spacing = keys.indices.dropFirst().reduce(CGFloat.zero) { total, index in
                 total + Self.spacing(
                     between: keys[index - 1],
-                    and: keys[index],
-                    additionalSpacing: configuration.displayStyle == .keycaps
-                        ? configuration.keycapSpacing
-                        : 0,
-                    specialKeySpacing: configuration.displayStyle == .keycaps ? 0 : 6
+                    and: keys[index]
                 )
             }
             return NSSize(
@@ -159,7 +155,9 @@ private enum KeyOverlayLayout {
         let spacing = keys.indices.dropFirst().reduce(CGFloat.zero) { total, index in
             total + Self.spacing(
                 between: keys[index - 1],
-                and: keys[index]
+                and: keys[index],
+                additionalSpacing: configuration.keycapSpacing,
+                specialKeySpacing: 0
             )
         }
         return NSSize(
@@ -278,9 +276,7 @@ private struct KeyOverlayView: View {
                                     ? 0
                                     : KeyOverlayLayout.spacing(
                                         between: visibleKeys[index - 1],
-                                        and: key,
-                                        additionalSpacing: configuration.keycapSpacing,
-                                        specialKeySpacing: 0
+                                        and: key
                                     )
                             )
                     }
@@ -324,7 +320,9 @@ private struct KeyOverlayView: View {
                                     ? 0
                                     : KeyOverlayLayout.spacing(
                                         between: visibleKeys[index - 1],
-                                        and: key
+                                        and: key,
+                                        additionalSpacing: configuration.keycapSpacing,
+                                        specialKeySpacing: 0
                                     )
                             )
                     }
