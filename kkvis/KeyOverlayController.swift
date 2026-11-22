@@ -74,6 +74,7 @@ struct KeyOverlayConfiguration: Equatable {
 @Observable
 private final class KeyOverlayPresentation {
     var keys: [DisplayedKey] = []
+    var pressedKeyCodes: [UInt16] = []
     var configuration = KeyOverlayConfiguration(
         position: .bottomCenter,
         fontSize: 20,
@@ -82,6 +83,14 @@ private final class KeyOverlayPresentation {
         releaseDuration: 0.5,
         characterMode: .uppercase
     )
+
+    var visibleKeys: [DisplayedKey] {
+        guard configuration.characterMode == .modified else { return keys }
+        let hasOtherModifier = pressedKeyCodes.contains {
+            [54, 55, 58, 59, 61, 62, 63].contains($0)
+        }
+        return hasOtherModifier ? keys : keys.filter { ![56, 60].contains($0.keyCode) }
+    }
 }
 
 @MainActor
@@ -90,11 +99,17 @@ final class KeyOverlayController {
     @ObservationIgnored private var panel: NSPanel?
     @ObservationIgnored private var presentation = KeyOverlayPresentation()
 
-    func update(keys: [DisplayedKey], configuration: KeyOverlayConfiguration) {
+    func update(
+        keys: [DisplayedKey],
+        pressedKeyCodes: [UInt16],
+        configuration: KeyOverlayConfiguration
+    ) {
         presentation.configuration = configuration
         presentation.keys = keys
+        presentation.pressedKeyCodes = pressedKeyCodes
+        let visibleKeys = presentation.visibleKeys
 
-        guard !keys.isEmpty else {
+        guard !visibleKeys.isEmpty else {
             panel?.orderOut(nil)
             return
         }
@@ -102,8 +117,8 @@ final class KeyOverlayController {
         let panel = makePanelIfNeeded()
         let keySize = configuration.fontSize + configuration.keyPadding * 2 + 12
         let keySpacing: CGFloat = 8
-        let panelWidth = CGFloat(keys.count) * keySize
-            + CGFloat(max(0, keys.count - 1)) * keySpacing
+        let panelWidth = CGFloat(visibleKeys.count) * keySize
+            + CGFloat(max(0, visibleKeys.count - 1)) * keySpacing
             + 20
         let panelHeight = keySize + 20
 
@@ -181,13 +196,14 @@ private struct KeyOverlayView: View {
         let configuration = presentation.configuration
         let keySize = configuration.fontSize + configuration.keyPadding * 2 + 12
         let keySpacing: CGFloat = 8
-        let panelWidth = CGFloat(presentation.keys.count) * keySize
-            + CGFloat(max(0, presentation.keys.count - 1)) * keySpacing
+        let visibleKeys = presentation.visibleKeys
+        let panelWidth = CGFloat(visibleKeys.count) * keySize
+            + CGFloat(max(0, visibleKeys.count - 1)) * keySpacing
             + 20
         let panelHeight = keySize + 20
 
         HStack(spacing: keySpacing) {
-            ForEach(presentation.keys) { key in
+            ForEach(visibleKeys) { key in
                 Text(KeyLabel.name(for: key, mode: configuration.characterMode))
                     .font(.system(size: configuration.fontSize, weight: .semibold, design: .rounded))
                     .monospaced()
@@ -202,6 +218,23 @@ private struct KeyOverlayView: View {
                             .strokeBorder(.white.opacity(0.22), lineWidth: 1)
                     }
                     .shadow(color: .black.opacity(0.24), radius: 8, y: 3)
+                    .overlay(alignment: .topTrailing) {
+                        if key.pressCount >= 2 {
+                            Text("\(key.pressCount)")
+                                .font(.system(size: 10, weight: .bold, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 2)
+                                .background(Color.accentColor, in: Capsule())
+                                .overlay {
+                                    Capsule()
+                                        .strokeBorder(.white.opacity(0.8), lineWidth: 0.75)
+                                }
+                                .offset(x: 5, y: -5)
+                                .zIndex(1)
+                        }
+                    }
             }
         }
         .frame(width: panelWidth, height: panelHeight)

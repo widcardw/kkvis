@@ -6,6 +6,7 @@ import Observation
 struct DisplayedKey: Identifiable, Equatable {
     let keyCode: UInt16
     let shiftPressed: Bool
+    let pressCount: Int
 
     var id: UInt16 { keyCode }
 }
@@ -22,6 +23,11 @@ final class KeyDisplayModel {
     @ObservationIgnored private var runLoopSource: CFRunLoopSource?
     @ObservationIgnored private var releaseTasks: [UInt16: Task<Void, Never>] = [:]
     @ObservationIgnored private var releaseDuration = 0.5
+    @ObservationIgnored private var pressCounts: [UInt16: Int] = [:]
+    @ObservationIgnored private var releaseTimes: [UInt16: TimeInterval] = [:]
+    @ObservationIgnored private var lastCharacterKeyCode: UInt16?
+
+    private static let modifierKeyCodes: Set<UInt16> = [54, 55, 56, 57, 58, 59, 60, 61, 62, 63]
 
     func startMonitoring() {
         guard CGPreflightListenEventAccess() || CGRequestListenEventAccess() else {
@@ -77,6 +83,9 @@ final class KeyDisplayModel {
         releaseTasks.removeAll()
         pressedKeyCodes.removeAll()
         displayedKeys.removeAll()
+        pressCounts.removeAll()
+        releaseTimes.removeAll()
+        lastCharacterKeyCode = nil
     }
 
     func openInputMonitoringSettings() {
@@ -87,12 +96,40 @@ final class KeyDisplayModel {
     }
 
     func setReleaseDuration(_ duration: Double) {
-        releaseDuration = min(max(duration, 0), 2)
+        let duration = min(max(duration, 0), 2)
+        guard duration != releaseDuration else { return }
+        releaseDuration = duration
+
+        for keyCode in Array(releaseTasks.keys) {
+            releaseTasks[keyCode]?.cancel()
+            guard let releasedAt = releaseTimes[keyCode] else { continue }
+            let remaining = releaseDuration - (ProcessInfo.processInfo.systemUptime - releasedAt)
+            scheduleRelease(for: keyCode, after: remaining)
+        }
     }
 
     fileprivate func handle(keyCode: UInt16, isDown: Bool, shiftPressed: Bool = false) {
         if isDown {
             guard !pressedKeyCodes.contains(keyCode) else { return }
+
+            if !Self.modifierKeyCodes.contains(keyCode) {
+                if lastCharacterKeyCode != keyCode {
+                    let previousCharacterKeys = pressCounts.keys.filter {
+                        !Self.modifierKeyCodes.contains($0) && $0 != keyCode
+                    }
+                    previousCharacterKeys.forEach {
+                        pressCounts.removeValue(forKey: $0)
+                        releaseTimes.removeValue(forKey: $0)
+                    }
+                    displayedKeys = displayedKeys.map {
+                        guard !Self.modifierKeyCodes.contains($0.keyCode), $0.keyCode != keyCode else {
+                            return $0
+                        }
+                        return DisplayedKey(keyCode: $0.keyCode, shiftPressed: $0.shiftPressed, pressCount: 1)
+                    }
+                }
+                lastCharacterKeyCode = keyCode
+            }
 
             if pressedKeyCodes.isEmpty {
                 clearReleasedKeys()
@@ -101,15 +138,29 @@ final class KeyDisplayModel {
                 releaseTasks[keyCode] = nil
             }
 
+            let now = ProcessInfo.processInfo.systemUptime
+            let previousRelease = releaseTimes.removeValue(forKey: keyCode)
+            let previousCount = pressCounts[keyCode] ?? 0
+            let pressCount = previousRelease.map { now - $0 <= releaseDuration } == true
+                ? previousCount + 1
+                : 1
+            pressCounts[keyCode] = pressCount
             pressedKeyCodes.append(keyCode)
             if let index = displayedKeys.firstIndex(where: { $0.keyCode == keyCode }) {
-                displayedKeys[index] = DisplayedKey(keyCode: keyCode, shiftPressed: shiftPressed)
+                displayedKeys[index] = DisplayedKey(
+                    keyCode: keyCode,
+                    shiftPressed: shiftPressed,
+                    pressCount: pressCount
+                )
             } else {
-                displayedKeys.append(DisplayedKey(keyCode: keyCode, shiftPressed: shiftPressed))
+                displayedKeys.append(
+                    DisplayedKey(keyCode: keyCode, shiftPressed: shiftPressed, pressCount: pressCount)
+                )
             }
         } else {
             guard pressedKeyCodes.contains(keyCode) else { return }
             pressedKeyCodes.removeAll { $0 == keyCode }
+            releaseTimes[keyCode] = ProcessInfo.processInfo.systemUptime
             scheduleRelease(for: keyCode)
         }
     }
@@ -134,15 +185,16 @@ final class KeyDisplayModel {
         displayedKeys.removeAll()
     }
 
-    private func scheduleRelease(for keyCode: UInt16) {
+    private func scheduleRelease(for keyCode: UInt16, after duration: Double? = nil) {
         releaseTasks[keyCode]?.cancel()
 
-        guard releaseDuration > 0 else {
+        let duration = duration ?? releaseDuration
+        guard duration > 0 else {
             expire(keyCode)
             return
         }
 
-        let delay = UInt64(releaseDuration * 1_000_000_000)
+        let delay = UInt64(duration * 1_000_000_000)
         releaseTasks[keyCode] = Task { @MainActor [weak self] in
             do {
                 try await Task.sleep(nanoseconds: delay)

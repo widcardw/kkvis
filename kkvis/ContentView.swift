@@ -234,14 +234,33 @@ struct ContentView: View {
         .preferredColorScheme(.dark)
         .onAppear {
             model.setReleaseDuration(overlayConfiguration.releaseDuration)
-            overlayController.update(keys: model.displayedKeys, configuration: overlayConfiguration)
+            overlayController.update(
+                keys: model.displayedKeys,
+                pressedKeyCodes: model.pressedKeyCodes,
+                configuration: overlayConfiguration
+            )
         }
         .onChange(of: model.displayedKeys) { _, keyCodes in
-            overlayController.update(keys: keyCodes, configuration: overlayConfiguration)
+            overlayController.update(
+                keys: keyCodes,
+                pressedKeyCodes: model.pressedKeyCodes,
+                configuration: overlayConfiguration
+            )
+        }
+        .onChange(of: model.pressedKeyCodes) { _, pressedKeyCodes in
+            overlayController.update(
+                keys: model.displayedKeys,
+                pressedKeyCodes: pressedKeyCodes,
+                configuration: overlayConfiguration
+            )
         }
         .onChange(of: overlayConfiguration) { _, configuration in
             model.setReleaseDuration(configuration.releaseDuration)
-            overlayController.update(keys: model.displayedKeys, configuration: configuration)
+            overlayController.update(
+                keys: model.displayedKeys,
+                pressedKeyCodes: model.pressedKeyCodes,
+                configuration: configuration
+            )
         }
         .alert("需要“输入监控”权限", isPresented: $model.showPermissionAlert) {
             Button("打开系统设置") {
