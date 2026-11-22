@@ -6,12 +6,14 @@ struct ContentView: View {
     let overlayController: KeyOverlayController
     @AppStorage("overlay.keyFontSize") private var keyFontSize = 20.0
     @AppStorage("overlay.keyPadding") private var keyPadding = 8.0
+    @AppStorage("overlay.keycapSpacing") private var keycapSpacing = 0.0
     @AppStorage("overlay.edgeMargin") private var edgeMargin = 36.0
     @AppStorage("overlay.releaseDuration") private var releaseDuration = 0.5
     @AppStorage("overlay.groupDuration") private var groupDuration = 1.5
     @AppStorage("overlay.position") private var positionRawValue = OverlayPosition.bottomCenter.rawValue
     @AppStorage("overlay.characterMode") private var characterModeRawValue = KeyCharacterMode.uppercase.rawValue
     @AppStorage("overlay.displayStyle") private var displayStyleRawValue = KeyDisplayStyle.keycaps.rawValue
+    @AppStorage("overlay.fallbackFontFamily") private var fallbackFontFamily = "PingFang SC"
 #endif
 
     var body: some View {
@@ -29,12 +31,22 @@ struct ContentView: View {
             position: OverlayPosition(rawValue: positionRawValue) ?? .bottomCenter,
             fontSize: keyFontSize,
             keyPadding: keyPadding,
+            keycapSpacing: keycapSpacing,
             edgeMargin: edgeMargin,
             releaseDuration: releaseDuration,
             groupDuration: groupDuration,
             characterMode: KeyCharacterMode(rawValue: characterModeRawValue) ?? .uppercase,
-            displayStyle: KeyDisplayStyle(rawValue: displayStyleRawValue) ?? .keycaps
+            displayStyle: KeyDisplayStyle(rawValue: displayStyleRawValue) ?? .keycaps,
+            fallbackFontFamily: fallbackFontFamily
         )
+    }
+
+    private var fallbackFontFamilies: [String] {
+        var families = KeyOverlayFont.fallbackFamilies
+        if !families.contains(fallbackFontFamily) {
+            families.append(fallbackFontFamily)
+        }
+        return families
     }
 
     private var settingsView: some View {
@@ -141,7 +153,20 @@ struct ContentView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 14) {
-                    sectionHeading("键帽外观", subtitle: "调整后会立即应用到屏幕显示")
+                    sectionHeading("字体与键帽外观", subtitle: "所选字体优先显示，缺字时回退到 system-ui")
+
+                    HStack(spacing: 12) {
+                        Text("首选字体")
+                            .font(.subheadline)
+                            .frame(width: 104, alignment: .leading)
+                        Picker("首选字体", selection: $fallbackFontFamily) {
+                            ForEach(fallbackFontFamilies, id: \.self) { family in
+                                Text(family).tag(family)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        Spacer(minLength: 0)
+                    }
 
                     VStack(spacing: 16) {
                         settingSlider(
@@ -157,6 +182,15 @@ struct ContentView: View {
                             range: 0...18,
                             valueLabel: "\(Int(keyPadding)) pt"
                         )
+
+                        if displayStyleRawValue == KeyDisplayStyle.keycaps.rawValue {
+                            settingSlider(
+                                "键帽间距",
+                                value: $keycapSpacing,
+                                range: 0...24,
+                                valueLabel: "\(Int(keycapSpacing)) pt"
+                            )
+                        }
                     }
                     .padding(16)
                     .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))

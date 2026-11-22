@@ -79,11 +79,13 @@ struct KeyOverlayConfiguration: Equatable {
     var position: OverlayPosition
     var fontSize: CGFloat
     var keyPadding: CGFloat
+    var keycapSpacing: CGFloat
     var edgeMargin: CGFloat
     var releaseDuration: Double
     var groupDuration: Double
     var characterMode: KeyCharacterMode
     var displayStyle: KeyDisplayStyle
+    var fallbackFontFamily: String
 }
 
 @MainActor
@@ -95,11 +97,13 @@ private final class KeyOverlayPresentation {
         position: .bottomCenter,
         fontSize: 20,
         keyPadding: 8,
+        keycapSpacing: 0,
         edgeMargin: 36,
         releaseDuration: 0.5,
         groupDuration: 1.5,
         characterMode: .uppercase,
-        displayStyle: .keycaps
+        displayStyle: .keycaps,
+        fallbackFontFamily: "PingFang SC"
     )
 
     var visibleKeys: [DisplayedKey] {
@@ -112,11 +116,16 @@ private final class KeyOverlayPresentation {
 }
 
 private enum KeyOverlayLayout {
-    static func spacing(between first: DisplayedKey, and second: DisplayedKey) -> CGFloat {
-        if KeyLabel.isModifier(first.keyCode) || KeyLabel.isModifier(second.keyCode) {
-            return 6
+    static func spacing(
+        between first: DisplayedKey,
+        and second: DisplayedKey,
+        additionalSpacing: CGFloat = 0,
+        specialKeySpacing: CGFloat = 6
+    ) -> CGFloat {
+        if KeyLabel.needsExtraSpacing(first.keyCode) || KeyLabel.needsExtraSpacing(second.keyCode) {
+            return additionalSpacing + specialKeySpacing
         }
-        return 1
+        return additionalSpacing
     }
 
     static func size(for keys: [DisplayedKey], configuration: KeyOverlayConfiguration) -> NSSize {
@@ -133,7 +142,11 @@ private enum KeyOverlayLayout {
             let spacing = keys.indices.dropFirst().reduce(CGFloat.zero) { total, index in
                 total + Self.spacing(
                     between: keys[index - 1],
-                    and: keys[index]
+                    and: keys[index],
+                    additionalSpacing: configuration.displayStyle == .keycaps
+                        ? configuration.keycapSpacing
+                        : 0,
+                    specialKeySpacing: configuration.displayStyle == .keycaps ? 0 : 6
                 )
             }
             return NSSize(
@@ -265,7 +278,9 @@ private struct KeyOverlayView: View {
                                     ? 0
                                     : KeyOverlayLayout.spacing(
                                         between: visibleKeys[index - 1],
-                                        and: key
+                                        and: key,
+                                        additionalSpacing: configuration.keycapSpacing,
+                                        specialKeySpacing: 0
                                     )
                             )
                     }
@@ -282,8 +297,13 @@ private struct KeyOverlayView: View {
                 HStack(spacing: 0) {
                     ForEach(Array(visibleKeys.enumerated()), id: \.element.id) { index, key in
                         Text(KeyLabel.name(for: key, mode: configuration.characterMode))
-                            .font(.system(size: configuration.fontSize, weight: .semibold, design: .rounded))
-                            .monospaced()
+                            .font(
+                                KeyOverlayFont.font(
+                                    size: configuration.fontSize,
+                                    weight: .semibold,
+                                    fallbackFamily: configuration.fallbackFontFamily
+                                )
+                            )
                             .lineLimit(1)
                             .minimumScaleFactor(0.35)
                             .foregroundStyle(.white)
@@ -318,8 +338,13 @@ private struct KeyOverlayView: View {
     private func groupedKey(_ key: DisplayedKey, configuration: KeyOverlayConfiguration) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 3) {
             Text(KeyLabel.name(for: key, mode: configuration.characterMode))
-                .font(.system(size: configuration.fontSize, weight: .semibold, design: .rounded))
-                .monospaced()
+                .font(
+                    KeyOverlayFont.font(
+                        size: configuration.fontSize,
+                        weight: .semibold,
+                        fallbackFamily: configuration.fallbackFontFamily
+                    )
+                )
             if key.pressCount >= 2 {
                 Text("×\(key.pressCount)")
                     .font(.system(size: max(9, configuration.fontSize * 0.58), weight: .bold, design: .rounded))
@@ -350,8 +375,61 @@ private struct KeyOverlayView: View {
     }
 }
 
+enum KeyOverlayFont {
+    private struct CacheKey: Hashable {
+        let size: CGFloat
+        let weight: CGFloat
+        let fallbackFamily: String
+    }
+
+    private static var cachedFonts: [CacheKey: Font] = [:]
+
+    static let fallbackFamilies: [String] = {
+        let familyHints = ["pingfang", "songti", "heiti", "kaiti", "hiragino", "noto", "source han", "wenquanyi", "lxgw"]
+        let availableFamilies = NSFontManager.shared.availableFontFamilies
+        let matchingFamilies = availableFamilies.filter { family in
+            familyHints.contains { family.localizedCaseInsensitiveContains($0) }
+        }
+        return (matchingFamilies + ["PingFang SC"]).reduce(into: [String]()) { result, family in
+            if !result.contains(family) {
+                result.append(family)
+            }
+        }
+        .sorted {
+            if $0 == "PingFang SC" { return true }
+            if $1 == "PingFang SC" { return false }
+            return $0.localizedStandardCompare($1) == .orderedAscending
+        }
+    }()
+
+    static func font(size: CGFloat, weight: NSFont.Weight, fallbackFamily: String) -> Font {
+        let key = CacheKey(size: size, weight: weight.rawValue, fallbackFamily: fallbackFamily)
+        if let cachedFont = cachedFonts[key] {
+            return cachedFont
+        }
+
+        let systemFont = NSFont.systemFont(ofSize: size, weight: weight)
+        let familyDescriptor = NSFontDescriptor(fontAttributes: [.family: fallbackFamily])
+        let primaryFont = NSFontManager.shared.font(
+            withFamily: fallbackFamily,
+            traits: .boldFontMask,
+            weight: 9,
+            size: size
+        ) ?? NSFont(descriptor: familyDescriptor, size: size) ?? systemFont
+        let descriptor = primaryFont.fontDescriptor.addingAttributes([.cascadeList: [systemFont.fontDescriptor]])
+        let font = Font(NSFont(descriptor: descriptor, size: size) ?? primaryFont)
+        cachedFonts[key] = font
+        return font
+    }
+}
+
 private enum KeyLabel {
     private static let modifierKeyCodes: Set<UInt16> = [54, 55, 56, 57, 58, 59, 60, 61, 62, 63]
+    private static let specialKeyCodes: Set<UInt16> = [
+        36, 48, 51, 53, 64, 71, 76, 96, 97, 98, 99, 100, 101, 103, 105, 106,
+        107, 109, 111, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123,
+        124, 125, 126
+    ]
 
     private static let labels: [UInt16: String] = [
         0: "A", 1: "S", 2: "D", 3: "F", 4: "H", 5: "G", 6: "Z", 7: "X",
@@ -360,7 +438,7 @@ private enum KeyLabel {
         25: "9", 26: "7", 27: "-", 28: "8", 29: "0", 30: "]", 31: "O", 32: "U",
         33: "[", 34: "I", 35: "P", 36: "↩", 37: "L", 38: "J", 39: "'", 40: "K",
         41: ";", 42: "\\", 43: ",", 44: "/", 45: "N", 46: "M", 47: ".", 48: "⇥",
-        49: "␣", 50: "`", 51: "⌫", 53: "Esc", 54: "⌘", 55: "⌘", 56: "⇧", 57: "⇪",
+        49: "␣", 50: "`", 51: "⌫", 53: "⎋", 54: "⌘", 55: "⌘", 56: "⇧", 57: "⇪",
         58: "⌥", 59: "⌃", 60: "⇧", 61: "⌥", 62: "⌃", 63: "Fn", 64: "F17",
         65: ".", 67: "*", 69: "+", 71: "Clear", 75: "/", 76: "Enter", 78: "-",
         81: "=", 82: "0", 83: "1", 84: "2", 85: "3", 86: "4", 87: "5", 88: "6",
@@ -404,6 +482,10 @@ private enum KeyLabel {
 
     static func isModifier(_ keyCode: UInt16) -> Bool {
         modifierKeyCodes.contains(keyCode)
+    }
+
+    static func needsExtraSpacing(_ keyCode: UInt16) -> Bool {
+        isModifier(keyCode) || specialKeyCodes.contains(keyCode)
     }
 }
 #endif
