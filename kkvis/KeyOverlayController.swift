@@ -56,7 +56,7 @@ enum KeyCharacterMode: String, CaseIterable, Identifiable {
         switch self {
         case .uppercase: "全大写"
         case .lowercase: "全小写"
-        case .modified: "跟随 Shift"
+        case .modified: "跟随 Modifier"
         }
     }
 }
@@ -425,11 +425,11 @@ enum KeyLabel {
             case .lowercase:
                 return label.lowercased()
             case .modified:
-                return key.shiftPressed ? label : label.lowercased()
+                return key.isModified ? label : label.lowercased()
             }
         }
 
-        if mode == .modified, key.shiftPressed {
+        if mode == .modified, key.isModified {
             return shiftedSymbols[key.keyCode] ?? label
         }
         return label

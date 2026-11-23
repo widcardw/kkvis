@@ -34,7 +34,6 @@
 "字符大小写" = "Character case";
 "选择字母和符号的显示方式" = "Choose how letters and symbols are displayed";
 "字符显示" = "Character display";
-"跟随 Shift 时，Shift+A 显示 A，否则显示 a；数字行和标点也会切换对应符号。" = "With Follow Shift, Shift+A displays A and otherwise displays a. Number-row keys and punctuation also switch to their shifted symbols.";
 "按键停留" = "Key display duration";
 "松开后保留；快速输入时自动替换为最新按键" = "Keep keys visible after release; rapid typing replaces them with the latest keys";
 "松开后显示" = "Show after release";
@@ -60,6 +59,6 @@
 "右下" = "Bottom right";
 "全大写" = "Uppercase";
 "全小写" = "Lowercase";
-"跟随 Shift" = "Follow Shift";
+"跟随 Modifier" = "Follow Modifier";
 "独立键帽" = "Individual keycaps";
 "%.1f 秒" = "%.1f sec";

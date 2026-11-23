@@ -6,13 +6,13 @@ import Observation
 struct DisplayedKey: Identifiable, Equatable {
     let id: UUID
     let keyCode: UInt16
-    let shiftPressed: Bool
+    let isModified: Bool
     let pressCount: Int
 
-    init(id: UUID = UUID(), keyCode: UInt16, shiftPressed: Bool, pressCount: Int) {
+    init(id: UUID = UUID(), keyCode: UInt16, isModified: Bool, pressCount: Int) {
         self.id = id
         self.keyCode = keyCode
-        self.shiftPressed = shiftPressed
+        self.isModified = isModified
         self.pressCount = pressCount
     }
 }
@@ -196,7 +196,7 @@ final class KeyDisplayModel {
         lastCharacterKeyCode = nil
     }
 
-    fileprivate func handle(keyCode: UInt16, isDown: Bool, shiftPressed: Bool = false) {
+    fileprivate func handle(keyCode: UInt16, isDown: Bool, isModified: Bool = false) {
         if isDown {
             guard !pressedKeyCodes.contains(keyCode) else { return }
 
@@ -208,17 +208,17 @@ final class KeyDisplayModel {
                 if !isModifier {
                     if let lastKey = displayedKeys.last,
                        lastKey.keyCode == keyCode,
-                       (characterMode != .modified || lastKey.shiftPressed == shiftPressed) {
+                       (characterMode != .modified || lastKey.isModified == isModified) {
                         displayedKeys[displayedKeys.count - 1] = DisplayedKey(
                             id: lastKey.id,
                             keyCode: keyCode,
-                            shiftPressed: shiftPressed,
+                            isModified: isModified,
                             pressCount: lastKey.pressCount + 1
                         )
                         trimStageCharacters()
                     } else {
                         displayedKeys.append(
-                            DisplayedKey(keyCode: keyCode, shiftPressed: shiftPressed, pressCount: 1)
+                            DisplayedKey(keyCode: keyCode, isModified: isModified, pressCount: 1)
                         )
                         trimStageCharacters()
                     }
@@ -256,13 +256,13 @@ final class KeyDisplayModel {
             pressCounts[keyCode] = pressCount
             pressedKeyCodes.append(keyCode)
 
-            let key = DisplayedKey(keyCode: keyCode, shiftPressed: shiftPressed, pressCount: pressCount)
+            let key = DisplayedKey(keyCode: keyCode, isModified: isModified, pressCount: pressCount)
             if displayStyle == .grouped {
                 if isRepeat, let lastKey = displayedKeys.last {
                     displayedKeys[displayedKeys.count - 1] = DisplayedKey(
                         id: lastKey.id,
                         keyCode: keyCode,
-                        shiftPressed: shiftPressed,
+                        isModified: isModified,
                         pressCount: pressCount
                     )
                 } else {
@@ -272,7 +272,7 @@ final class KeyDisplayModel {
                 displayedKeys[index] = DisplayedKey(
                     id: displayedKeys[index].id,
                     keyCode: keyCode,
-                    shiftPressed: shiftPressed,
+                    isModified: isModified,
                     pressCount: pressCount
                 )
             } else {
@@ -428,7 +428,7 @@ private nonisolated func keyEventTapCallback(
             model.handle(
                 keyCode: keyCode,
                 isDown: type == .keyDown,
-                shiftPressed: event.flags.contains(.maskShift)
+                isModified: event.flags.contains(.maskShift) || event.flags.contains(.maskCommand) || event.flags.contains(.maskControl) || event.flags.contains(.maskAlternate)
             )
         } else if type == .flagsChanged {
             let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))

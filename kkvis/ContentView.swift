@@ -163,7 +163,7 @@ struct ContentView: View {
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                                 .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 12))
                             } else if displayStyleRawValue == KeyDisplayStyle.grouped.rawValue {
-                                Text("⌘  A  B  ×2")
+                                Text("⌘ A B C×2")
                                     .font(.system(size: 15, weight: .semibold, design: .rounded))
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 15)
@@ -309,10 +309,6 @@ struct ContentView: View {
                         }
                     }
                     .pickerStyle(.segmented)
-
-                    Text("跟随 Shift 时，Shift+A 显示 A，否则显示 a；数字行和标点也会切换对应符号。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
                 .padding(16)
                 .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
