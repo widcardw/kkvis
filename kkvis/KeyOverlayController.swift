@@ -94,7 +94,7 @@ struct KeyOverlayConfiguration: Equatable {
 
 enum KeyOverlayLayout {
     static let stageSize = NSSize(width: 620, height: 116)
-    static let stageUsableWidth = stageSize.width - 28
+    static let stageUsableWidth = stageSize.width - 48
 
     static func measuredStageContentWidth(
         for keys: [DisplayedKey],
@@ -301,202 +301,20 @@ private struct KeyOverlayView: View {
         let panelSize = KeyOverlayLayout.size(for: visibleKeys, configuration: configuration)
         Group {
             if configuration.displayStyle == .stage {
-                stage(configuration: configuration)
+                StageOverlayView(
+                    keys: visibleKeys,
+                    pressedKeyCodes: presentation.pressedKeyCodes,
+                    stageHasFilled: presentation.stageHasFilled,
+                    configuration: configuration
+                )
             } else if configuration.displayStyle == .grouped {
-                HStack(spacing: 0) {
-                    ForEach(Array(visibleKeys.enumerated()), id: \.element.id) { index, key in
-                        groupedKey(key, configuration: configuration)
-                            .padding(
-                                .leading,
-                                index == 0
-                                    ? 0
-                                    : KeyOverlayLayout.spacing(
-                                        between: visibleKeys[index - 1],
-                                        and: key
-                                    )
-                            )
-                    }
-                }
-                .padding(.horizontal, configuration.keyPadding + 10)
-                .padding(.vertical, configuration.keyPadding + 6)
-                .background(.black.opacity(0.76), in: RoundedRectangle(cornerRadius: 16))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 16)
-                        .strokeBorder(.white.opacity(0.22), lineWidth: 1)
-                }
+                GroupedOverlayView(keys: visibleKeys, configuration: configuration)
             } else {
-                let keySize = configuration.fontSize + configuration.keyPadding * 2 + 12
-                HStack(spacing: 0) {
-                    ForEach(Array(visibleKeys.enumerated()), id: \.element.id) { index, key in
-                        Text(KeyLabel.name(for: key, mode: configuration.characterMode))
-                            .font(
-                                KeyOverlayFont.font(
-                                    size: configuration.fontSize,
-                                    weight: .semibold,
-                                    fallbackFamily: configuration.fallbackFontFamily
-                                )
-                            )
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.35)
-                            .foregroundStyle(.white)
-                            .padding(configuration.keyPadding)
-                            .frame(width: keySize, height: keySize)
-                            .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: keySize * 0.25))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: keySize * 0.25)
-                                    .strokeBorder(.white.opacity(0.22), lineWidth: 1)
-                            }
-                            .shadow(color: .black.opacity(0.24), radius: 8, y: 3)
-                            .overlay(alignment: .topTrailing) {
-                                repeatBadge(for: key)
-                            }
-                            .padding(
-                                .leading,
-                                index == 0
-                                    ? 0
-                                    : KeyOverlayLayout.spacing(
-                                        between: visibleKeys[index - 1],
-                                        and: key,
-                                        additionalSpacing: configuration.keycapSpacing,
-                                        specialKeySpacing: 0
-                                    )
-                            )
-                    }
-                }
+                KeycapsOverlayView(keys: visibleKeys, configuration: configuration)
             }
         }
         .frame(width: panelSize.width, height: panelSize.height)
         .background(.clear)
-    }
-
-    private func stage(configuration: KeyOverlayConfiguration) -> some View {
-        let isAtCapacity = presentation.stageHasFilled
-
-        return VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                if !isAtCapacity {
-                    Spacer(minLength: 0)
-                }
-                ForEach(presentation.visibleKeys) { key in
-                    HStack(alignment: .firstTextBaseline, spacing: 0) {
-                        Text(KeyLabel.name(for: key, mode: configuration.characterMode))
-                            .font(
-                                KeyOverlayFont.font(
-                                    size: configuration.fontSize,
-                                    weight: .semibold,
-                                    fallbackFamily: configuration.fallbackFontFamily
-                                )
-                            )
-                            .foregroundStyle(.white)
-                        if key.pressCount >= 2 {
-                            Text("×\(key.pressCount)")
-                                .font(.system(size: max(10, configuration.fontSize * 0.55), weight: .semibold))
-                                .foregroundStyle(Color.accentColor)
-                        }
-                    }
-                    .fixedSize()
-                }
-                if !isAtCapacity {
-                    Spacer(minLength: 0)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isAtCapacity ? .leading : .center)
-            .clipped()
-            .animation(.linear(duration: 0.1), value: presentation.visibleKeys)
-
-            Rectangle()
-                .fill(.clear)
-                .frame(height: 1)
-                .accessibilityHidden(true)
-
-            HStack(spacing: 24) {
-                ForEach(StageModifier.allCases) { modifier in
-                    let isPressed = presentation.pressedKeyCodes.contains {
-                        modifier.keyCodes.contains($0)
-                    }
-                    Text(modifier.symbol)
-                        .font(.system(size: 20, weight: .medium))
-                        .foregroundStyle(isPressed ? Color.white : Color.white.opacity(0.38))
-                        .shadow(
-                            color: isPressed ? Color.white.opacity(0.8) : .clear,
-                            radius: 5
-                        )
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .center)
-        }
-        .padding(14)
-        .background(.black, in: RoundedRectangle(cornerRadius: 16))
-        .overlay {
-            RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(.white.opacity(0.22), lineWidth: 1)
-        }
-    }
-
-    private func groupedKey(_ key: DisplayedKey, configuration: KeyOverlayConfiguration) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 3) {
-            Text(KeyLabel.name(for: key, mode: configuration.characterMode))
-                .font(
-                    KeyOverlayFont.font(
-                        size: configuration.fontSize,
-                        weight: .semibold,
-                        fallbackFamily: configuration.fallbackFontFamily
-                    )
-                )
-            if key.pressCount >= 2 {
-                Text("×\(key.pressCount)")
-                    .font(.system(size: max(9, configuration.fontSize * 0.58), weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(Color.accentColor)
-            }
-        }
-        .foregroundStyle(.white)
-    }
-
-    @ViewBuilder
-    private func repeatBadge(for key: DisplayedKey) -> some View {
-        if key.pressCount >= 2 {
-            Text("×\(key.pressCount)")
-                .font(.system(size: 9, weight: .bold, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(.white)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 2)
-                .background(Color.accentColor, in: Capsule())
-                .overlay {
-                    Capsule()
-                        .strokeBorder(.white.opacity(0.8), lineWidth: 0.75)
-                }
-                .offset(x: 5, y: -5)
-                .zIndex(1)
-        }
-    }
-}
-
-private enum StageModifier: String, CaseIterable, Identifiable {
-    case control
-    case command
-    case shift
-    case option
-
-    var id: String { rawValue }
-
-    var symbol: String {
-        switch self {
-        case .control: "⌃"
-        case .command: "⌘"
-        case .shift: "⇧"
-        case .option: "⌥"
-        }
-    }
-
-    var keyCodes: Set<UInt16> {
-        switch self {
-        case .control: [59, 62]
-        case .command: [54, 55]
-        case .shift: [56, 60]
-        case .option: [58, 61]
-        }
     }
 }
 

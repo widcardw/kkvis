@@ -6,7 +6,10 @@
   ],
   "localizations": {
     "development": "en",
-    "supported": [ "Base", "en", "zh-Hans" ],
+    "supported": [
+      "Base",
+      "zh-Hans",
+    ],
   },
   "files": [
     { "kind": "folder", "path": "kkvis", "target-membership": [ "kkvis" ] },
