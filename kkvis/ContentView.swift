@@ -34,6 +34,8 @@ struct ContentView: View {
     @AppStorage("overlay.edgeMargin") private var edgeMargin = 36.0
     @AppStorage("overlay.releaseDuration") private var releaseDuration = 0.5
     @AppStorage("overlay.groupDuration") private var groupDuration = 1.5
+    @AppStorage("overlay.stageDuration") private var stageDuration = 2.0
+    @AppStorage("overlay.stageMaxCharacters") private var stageMaxCharacters = 12.0
     @AppStorage("overlay.position") private var positionRawValue = OverlayPosition.bottomCenter.rawValue
     @AppStorage("overlay.characterMode") private var characterModeRawValue = KeyCharacterMode.uppercase.rawValue
     @AppStorage("overlay.displayStyle") private var displayStyleRawValue = KeyDisplayStyle.keycaps.rawValue
@@ -60,6 +62,8 @@ struct ContentView: View {
             edgeMargin: edgeMargin,
             releaseDuration: releaseDuration,
             groupDuration: groupDuration,
+            stageDuration: stageDuration,
+            stageMaxCharacters: Int(stageMaxCharacters),
             characterMode: KeyCharacterMode(rawValue: characterModeRawValue) ?? .uppercase,
             displayStyle: KeyDisplayStyle(rawValue: displayStyleRawValue) ?? .keycaps,
             fallbackFontFamily: fallbackFontFamily
@@ -136,7 +140,7 @@ struct ContentView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 14) {
-                    sectionHeading("显示模式", subtitle: "选择独立键帽或按时间分组")
+                    sectionHeading("显示模式", subtitle: "选择独立键帽、按时间分组或 Stage")
 
                     Picker("显示模式", selection: $displayStyleRawValue) {
                         ForEach(KeyDisplayStyle.allCases) { style in
@@ -147,7 +151,18 @@ struct ContentView: View {
 
                     HStack(spacing: 16) {
                         Group {
-                            if displayStyleRawValue == KeyDisplayStyle.grouped.rawValue {
+                            if displayStyleRawValue == KeyDisplayStyle.stage.rawValue {
+                                VStack(spacing: 5) {
+                                    Text("A  B")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(.white)
+                                    Text("⌃   ⌘   ⇧   ⌥")
+                                        .font(.system(size: 12, weight: .medium))
+                                        .foregroundStyle(.white.opacity(0.7))
+                                }
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 12))
+                            } else if displayStyleRawValue == KeyDisplayStyle.grouped.rawValue {
                                 Text("⌘  A  B  ×2")
                                     .font(.system(size: 15, weight: .semibold, design: .rounded))
                                     .foregroundStyle(.white)
@@ -168,16 +183,14 @@ struct ContentView: View {
                         .frame(width: 190, height: 80)
 
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(
-                                displayStyleRawValue == KeyDisplayStyle.grouped.rawValue
-                                    ? "按键分组"
-                                    : "方形键帽"
-                            )
+                            Text(KeyDisplayStyle(rawValue: displayStyleRawValue)?.title ?? "独立键帽")
                             .font(.headline)
                             Text(
-                                displayStyleRawValue == KeyDisplayStyle.grouped.rawValue
-                                    ? "间隔内的按键收集到同一矩形"
-                                    : "每个按键单独显示"
+                                displayStyleRawValue == KeyDisplayStyle.stage.rawValue
+                                    ? "Stage 常驻显示修饰键和最近按键"
+                                    : displayStyleRawValue == KeyDisplayStyle.grouped.rawValue
+                                        ? "间隔内的按键收集到同一矩形"
+                                        : "每个按键单独显示"
                             )
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
@@ -220,12 +233,14 @@ struct ContentView: View {
                             valueLabel: "\(Int(keyFontSize)) pt"
                         )
 
-                        settingSlider(
-                            "内边距",
-                            value: $keyPadding,
-                            range: 0...18,
-                            valueLabel: "\(Int(keyPadding)) pt"
-                        )
+                        if displayStyleRawValue != KeyDisplayStyle.stage.rawValue {
+                            settingSlider(
+                                "内边距",
+                                value: $keyPadding,
+                                range: 0...18,
+                                valueLabel: "\(Int(keyPadding)) pt"
+                            )
+                        }
 
                         if displayStyleRawValue == KeyDisplayStyle.keycaps.rawValue {
                             settingSlider(
@@ -257,6 +272,32 @@ struct ContentView: View {
                         .padding(16)
                         .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
                     }
+                }
+
+                if displayStyleRawValue == KeyDisplayStyle.stage.rawValue {
+                    VStack(alignment: .leading, spacing: 14) {
+                        sectionHeading("Stage 设置", subtitle: "停止输入一段时间后，Stage 中的字符会一起清空")
+                        settingSlider(
+                            "无输入后清空",
+                            value: $stageDuration,
+                            range: 0.5...5,
+                            valueLabel: String(
+                                format: String(localized: "%.1f 秒", locale: interfaceLanguage.locale),
+                                locale: interfaceLanguage.locale,
+                                stageDuration
+                            ),
+                            step: 0.1
+                        )
+                        settingSlider(
+                            "最多显示字符",
+                            value: $stageMaxCharacters,
+                            range: 1...30,
+                            valueLabel: Int(stageMaxCharacters) >= 30 ? "∞" : "\(Int(stageMaxCharacters))",
+                            step: 1
+                        )
+                    }
+                    .padding(16)
+                    .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
                 }
 
                 VStack(alignment: .leading, spacing: 12) {
@@ -370,10 +411,18 @@ struct ContentView: View {
         .onAppear {
             model.setReleaseDuration(overlayConfiguration.releaseDuration)
             model.setGroupDuration(overlayConfiguration.groupDuration)
+            model.setStageDuration(overlayConfiguration.stageDuration)
+            model.setStageMaxCharacters(overlayConfiguration.stageMaxCharacters)
+            model.setCharacterMode(overlayConfiguration.characterMode)
+            model.setStageFont(
+                size: overlayConfiguration.fontSize,
+                fallbackFontFamily: overlayConfiguration.fallbackFontFamily
+            )
             model.setDisplayStyle(overlayConfiguration.displayStyle)
             overlayController.update(
                 keys: model.displayedKeys,
                 pressedKeyCodes: model.pressedKeyCodes,
+                stageHasFilled: model.stageHasFilled,
                 configuration: overlayConfiguration
             )
         }
@@ -381,6 +430,7 @@ struct ContentView: View {
             overlayController.update(
                 keys: keyCodes,
                 pressedKeyCodes: model.pressedKeyCodes,
+                stageHasFilled: model.stageHasFilled,
                 configuration: overlayConfiguration
             )
         }
@@ -388,16 +438,33 @@ struct ContentView: View {
             overlayController.update(
                 keys: model.displayedKeys,
                 pressedKeyCodes: pressedKeyCodes,
+                stageHasFilled: model.stageHasFilled,
+                configuration: overlayConfiguration
+            )
+        }
+        .onChange(of: model.stageHasFilled) { _, stageHasFilled in
+            overlayController.update(
+                keys: model.displayedKeys,
+                pressedKeyCodes: model.pressedKeyCodes,
+                stageHasFilled: stageHasFilled,
                 configuration: overlayConfiguration
             )
         }
         .onChange(of: overlayConfiguration) { _, configuration in
             model.setReleaseDuration(configuration.releaseDuration)
             model.setGroupDuration(configuration.groupDuration)
+            model.setStageDuration(configuration.stageDuration)
+            model.setStageMaxCharacters(configuration.stageMaxCharacters)
+            model.setCharacterMode(configuration.characterMode)
+            model.setStageFont(
+                size: configuration.fontSize,
+                fallbackFontFamily: configuration.fallbackFontFamily
+            )
             model.setDisplayStyle(configuration.displayStyle)
             overlayController.update(
                 keys: model.displayedKeys,
                 pressedKeyCodes: model.pressedKeyCodes,
+                stageHasFilled: model.stageHasFilled,
                 configuration: configuration
             )
         }

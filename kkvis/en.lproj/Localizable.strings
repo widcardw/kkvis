@@ -6,6 +6,13 @@
 "停止显示" = "Stop showing";
 "开始显示" = "Start showing";
 "显示模式" = "Display mode";
+"Stage" = "Stage";
+"选择独立键帽、按时间分组或 Stage" = "Choose individual keycaps, grouped keys, or Stage";
+"Stage 常驻显示修饰键和最近按键" = "Keep modifiers and recent keys visible on the Stage";
+"Stage 设置" = "Stage settings";
+"停止输入一段时间后，Stage 中的字符会一起清空" = "Clear all Stage characters together after a pause in typing";
+"无输入后清空" = "Clear after idle";
+"最多显示字符" = "Maximum characters";
 "界面语言" = "Interface language";
 "跟随系统" = "System";
 "简体中文" = "简体中文";

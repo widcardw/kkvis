@@ -64,6 +64,7 @@ enum KeyCharacterMode: String, CaseIterable, Identifiable {
 enum KeyDisplayStyle: String, CaseIterable, Identifiable {
     case keycaps
     case grouped
+    case stage
 
     var id: String { rawValue }
 
@@ -71,6 +72,7 @@ enum KeyDisplayStyle: String, CaseIterable, Identifiable {
         switch self {
         case .keycaps: "独立键帽"
         case .grouped: "按键分组"
+        case .stage: "Stage"
         }
     }
 }
@@ -83,9 +85,44 @@ struct KeyOverlayConfiguration: Equatable {
     var edgeMargin: CGFloat
     var releaseDuration: Double
     var groupDuration: Double
+    var stageDuration: Double
+    var stageMaxCharacters: Int
     var characterMode: KeyCharacterMode
     var displayStyle: KeyDisplayStyle
     var fallbackFontFamily: String
+}
+
+enum KeyOverlayLayout {
+    static let stageSize = NSSize(width: 620, height: 116)
+    static let stageUsableWidth = stageSize.width - 28
+
+    static func measuredStageContentWidth(
+        for keys: [DisplayedKey],
+        characterMode: KeyCharacterMode,
+        fontSize: CGFloat,
+        fallbackFontFamily: String
+    ) -> CGFloat {
+        keys.reduce(CGFloat.zero) { total, key in
+            total + KeyLabel.stageWidth(
+                for: key,
+                characterMode: characterMode,
+                fontSize: fontSize,
+                fallbackFontFamily: fallbackFontFamily
+            )
+        }
+    }
+
+    static func spacing(
+        between first: DisplayedKey,
+        and second: DisplayedKey,
+        additionalSpacing: CGFloat = 0,
+        specialKeySpacing: CGFloat = 6
+    ) -> CGFloat {
+        if KeyLabel.needsExtraSpacing(first.keyCode) || KeyLabel.needsExtraSpacing(second.keyCode) {
+            return additionalSpacing + specialKeySpacing
+        }
+        return additionalSpacing
+    }
 }
 
 @MainActor
@@ -93,6 +130,7 @@ struct KeyOverlayConfiguration: Equatable {
 private final class KeyOverlayPresentation {
     var keys: [DisplayedKey] = []
     var pressedKeyCodes: [UInt16] = []
+    var stageHasFilled = false
     var configuration = KeyOverlayConfiguration(
         position: .bottomCenter,
         fontSize: 20,
@@ -101,6 +139,8 @@ private final class KeyOverlayPresentation {
         edgeMargin: 36,
         releaseDuration: 0.5,
         groupDuration: 1.5,
+        stageDuration: 2,
+        stageMaxCharacters: 12,
         characterMode: .uppercase,
         displayStyle: .keycaps,
         fallbackFontFamily: "PingFang SC"
@@ -115,20 +155,12 @@ private final class KeyOverlayPresentation {
     }
 }
 
-private enum KeyOverlayLayout {
-    static func spacing(
-        between first: DisplayedKey,
-        and second: DisplayedKey,
-        additionalSpacing: CGFloat = 0,
-        specialKeySpacing: CGFloat = 6
-    ) -> CGFloat {
-        if KeyLabel.needsExtraSpacing(first.keyCode) || KeyLabel.needsExtraSpacing(second.keyCode) {
-            return additionalSpacing + specialKeySpacing
-        }
-        return additionalSpacing
-    }
-
+private extension KeyOverlayLayout {
     static func size(for keys: [DisplayedKey], configuration: KeyOverlayConfiguration) -> NSSize {
+        if configuration.displayStyle == .stage {
+            return stageSize
+        }
+
         if configuration.displayStyle == .grouped {
             let horizontalPadding = configuration.keyPadding + 10
             let verticalPadding = configuration.keyPadding + 6
@@ -176,14 +208,16 @@ final class KeyOverlayController {
     func update(
         keys: [DisplayedKey],
         pressedKeyCodes: [UInt16],
+        stageHasFilled: Bool,
         configuration: KeyOverlayConfiguration
     ) {
         presentation.configuration = configuration
         presentation.keys = keys
         presentation.pressedKeyCodes = pressedKeyCodes
+        presentation.stageHasFilled = stageHasFilled
         let visibleKeys = presentation.visibleKeys
 
-        guard !visibleKeys.isEmpty else {
+        guard !visibleKeys.isEmpty || configuration.displayStyle == .stage else {
             panel?.orderOut(nil)
             return
         }
@@ -266,7 +300,9 @@ private struct KeyOverlayView: View {
         let visibleKeys = presentation.visibleKeys
         let panelSize = KeyOverlayLayout.size(for: visibleKeys, configuration: configuration)
         Group {
-            if configuration.displayStyle == .grouped {
+            if configuration.displayStyle == .stage {
+                stage(configuration: configuration)
+            } else if configuration.displayStyle == .grouped {
                 HStack(spacing: 0) {
                     ForEach(Array(visibleKeys.enumerated()), id: \.element.id) { index, key in
                         groupedKey(key, configuration: configuration)
@@ -333,6 +369,70 @@ private struct KeyOverlayView: View {
         .background(.clear)
     }
 
+    private func stage(configuration: KeyOverlayConfiguration) -> some View {
+        let isAtCapacity = presentation.stageHasFilled
+
+        return VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                if !isAtCapacity {
+                    Spacer(minLength: 0)
+                }
+                ForEach(presentation.visibleKeys) { key in
+                    HStack(alignment: .firstTextBaseline, spacing: 0) {
+                        Text(KeyLabel.name(for: key, mode: configuration.characterMode))
+                            .font(
+                                KeyOverlayFont.font(
+                                    size: configuration.fontSize,
+                                    weight: .semibold,
+                                    fallbackFamily: configuration.fallbackFontFamily
+                                )
+                            )
+                            .foregroundStyle(.white)
+                        if key.pressCount >= 2 {
+                            Text("×\(key.pressCount)")
+                                .font(.system(size: max(10, configuration.fontSize * 0.55), weight: .semibold))
+                                .foregroundStyle(Color.accentColor)
+                        }
+                    }
+                    .fixedSize()
+                }
+                if !isAtCapacity {
+                    Spacer(minLength: 0)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isAtCapacity ? .leading : .center)
+            .clipped()
+            .animation(.linear(duration: 0.1), value: presentation.visibleKeys)
+
+            Rectangle()
+                .fill(.clear)
+                .frame(height: 1)
+                .accessibilityHidden(true)
+
+            HStack(spacing: 24) {
+                ForEach(StageModifier.allCases) { modifier in
+                    let isPressed = presentation.pressedKeyCodes.contains {
+                        modifier.keyCodes.contains($0)
+                    }
+                    Text(modifier.symbol)
+                        .font(.system(size: 20, weight: .medium))
+                        .foregroundStyle(isPressed ? Color.white : Color.white.opacity(0.38))
+                        .shadow(
+                            color: isPressed ? Color.white.opacity(0.8) : .clear,
+                            radius: 5
+                        )
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .center)
+        }
+        .padding(14)
+        .background(.black, in: RoundedRectangle(cornerRadius: 16))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16)
+                .strokeBorder(.white.opacity(0.22), lineWidth: 1)
+        }
+    }
+
     private func groupedKey(_ key: DisplayedKey, configuration: KeyOverlayConfiguration) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 3) {
             Text(KeyLabel.name(for: key, mode: configuration.characterMode))
@@ -373,6 +473,33 @@ private struct KeyOverlayView: View {
     }
 }
 
+private enum StageModifier: String, CaseIterable, Identifiable {
+    case control
+    case command
+    case shift
+    case option
+
+    var id: String { rawValue }
+
+    var symbol: String {
+        switch self {
+        case .control: "⌃"
+        case .command: "⌘"
+        case .shift: "⇧"
+        case .option: "⌥"
+        }
+    }
+
+    var keyCodes: Set<UInt16> {
+        switch self {
+        case .control: [59, 62]
+        case .command: [54, 55]
+        case .shift: [56, 60]
+        case .option: [58, 61]
+        }
+    }
+}
+
 enum KeyOverlayFont {
     private struct CacheKey: Hashable {
         let size: CGFloat
@@ -381,6 +508,7 @@ enum KeyOverlayFont {
     }
 
     private static var cachedFonts: [CacheKey: Font] = [:]
+    private static var cachedNSFonts: [CacheKey: NSFont] = [:]
 
     static let fallbackFamilies: [String] = {
         let familyHints = ["pingfang", "songti", "heiti", "kaiti", "hiragino", "noto", "source han", "wenquanyi", "lxgw"]
@@ -406,6 +534,17 @@ enum KeyOverlayFont {
             return cachedFont
         }
 
+        let font = Font(nsFont(size: size, weight: weight, fallbackFamily: fallbackFamily))
+        cachedFonts[key] = font
+        return font
+    }
+
+    static func nsFont(size: CGFloat, weight: NSFont.Weight, fallbackFamily: String) -> NSFont {
+        let key = CacheKey(size: size, weight: weight.rawValue, fallbackFamily: fallbackFamily)
+        if let cachedFont = cachedNSFonts[key] {
+            return cachedFont
+        }
+
         let systemFont = NSFont.systemFont(ofSize: size, weight: weight)
         let familyDescriptor = NSFontDescriptor(fontAttributes: [.family: fallbackFamily])
         let primaryFont = NSFontManager.shared.font(
@@ -415,13 +554,13 @@ enum KeyOverlayFont {
             size: size
         ) ?? NSFont(descriptor: familyDescriptor, size: size) ?? systemFont
         let descriptor = primaryFont.fontDescriptor.addingAttributes([.cascadeList: [systemFont.fontDescriptor]])
-        let font = Font(NSFont(descriptor: descriptor, size: size) ?? primaryFont)
-        cachedFonts[key] = font
+        let font = NSFont(descriptor: descriptor, size: size) ?? primaryFont
+        cachedNSFonts[key] = font
         return font
     }
 }
 
-private enum KeyLabel {
+enum KeyLabel {
     private static let modifierKeyCodes: Set<UInt16> = [54, 55, 56, 57, 58, 59, 60, 61, 62, 63]
     private static let specialKeyCodes: Set<UInt16> = [
         36, 48, 51, 53, 64, 71, 76, 96, 97, 98, 99, 100, 101, 103, 105, 106,
@@ -484,6 +623,29 @@ private enum KeyLabel {
 
     static func needsExtraSpacing(_ keyCode: UInt16) -> Bool {
         isModifier(keyCode) || specialKeyCodes.contains(keyCode)
+    }
+
+    static func stageWidth(
+        for key: DisplayedKey,
+        characterMode: KeyCharacterMode,
+        fontSize: CGFloat,
+        fallbackFontFamily: String
+    ) -> CGFloat {
+        let label = name(for: key, mode: characterMode) as NSString
+        let font = KeyOverlayFont.nsFont(
+            size: fontSize,
+            weight: .semibold,
+            fallbackFamily: fallbackFontFamily
+        )
+        let labelWidth = label.size(withAttributes: [.font: font]).width
+        guard key.pressCount >= 2 else { return labelWidth }
+
+        let badge = "×\(key.pressCount)" as NSString
+        let badgeFont = NSFont.systemFont(
+            ofSize: max(10, fontSize * 0.55),
+            weight: .semibold
+        )
+        return labelWidth + badge.size(withAttributes: [.font: badgeFont]).width
     }
 }
 #endif
