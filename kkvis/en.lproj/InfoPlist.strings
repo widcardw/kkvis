@@ -1,0 +1,2 @@
+"NSInputMonitoringUsageDescription" = "Show the keys you press in real time. Input is never read or stored.";
+"CFBundleDisplayName" = "Key Visualizer";

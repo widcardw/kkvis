@@ -1,5 +1,29 @@
 import SwiftUI
 
+private enum InterfaceLanguage: String, CaseIterable, Identifiable {
+    case system
+    case english = "en"
+    case simplifiedChinese = "zh-Hans"
+
+    var id: String { rawValue }
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .system: "跟随系统"
+        case .english: "English"
+        case .simplifiedChinese: "简体中文"
+        }
+    }
+
+    var locale: Locale {
+        switch self {
+        case .system: .autoupdatingCurrent
+        case .english: Locale(identifier: "en")
+        case .simplifiedChinese: Locale(identifier: "zh-Hans")
+        }
+    }
+}
+
 struct ContentView: View {
 #if os(macOS)
     @Bindable var model: KeyDisplayModel
@@ -14,6 +38,7 @@ struct ContentView: View {
     @AppStorage("overlay.characterMode") private var characterModeRawValue = KeyCharacterMode.uppercase.rawValue
     @AppStorage("overlay.displayStyle") private var displayStyleRawValue = KeyDisplayStyle.keycaps.rawValue
     @AppStorage("overlay.fallbackFontFamily") private var fallbackFontFamily = "PingFang SC"
+    @AppStorage("app.interfaceLanguage") private var interfaceLanguageRawValue = InterfaceLanguage.system.rawValue
 #endif
 
     var body: some View {
@@ -49,10 +74,29 @@ struct ContentView: View {
         return families
     }
 
+    private var interfaceLanguage: InterfaceLanguage {
+        InterfaceLanguage(rawValue: interfaceLanguageRawValue) ?? .system
+    }
+
     private var settingsView: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 header
+
+                HStack(spacing: 12) {
+                    Text("界面语言")
+                        .font(.subheadline)
+                        .frame(width: 104, alignment: .leading)
+                    Picker("界面语言", selection: $interfaceLanguageRawValue) {
+                        ForEach(InterfaceLanguage.allCases) { language in
+                            Text(language.title).tag(language.rawValue)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    Spacer(minLength: 0)
+                }
+                .padding(16)
+                .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
 
                 HStack(spacing: 14) {
                     Image(systemName: model.isMonitoring ? "record.circle.fill" : "record.circle")
@@ -203,7 +247,11 @@ struct ContentView: View {
                             "分组持续",
                             value: $groupDuration,
                             range: 0.5...5,
-                            valueLabel: String(format: "%.1f 秒", groupDuration),
+                            valueLabel: String(
+                                format: String(localized: "%.1f 秒", locale: interfaceLanguage.locale),
+                                locale: interfaceLanguage.locale,
+                                groupDuration
+                            ),
                             step: 0.1
                         )
                         .padding(16)
@@ -236,7 +284,11 @@ struct ContentView: View {
                             "松开后显示",
                             value: $releaseDuration,
                             range: 0...2,
-                            valueLabel: String(format: "%.1f 秒", releaseDuration),
+                            valueLabel: String(
+                                format: String(localized: "%.1f 秒", locale: interfaceLanguage.locale),
+                                locale: interfaceLanguage.locale,
+                                releaseDuration
+                            ),
                             step: 0.1
                         )
                         .padding(16)
@@ -314,6 +366,7 @@ struct ContentView: View {
         .frame(minWidth: 620, idealWidth: 680, minHeight: 640, idealHeight: 820)
         .background(Color(nsColor: .windowBackgroundColor))
         .preferredColorScheme(.dark)
+        .environment(\.locale, interfaceLanguage.locale)
         .onAppear {
             model.setReleaseDuration(overlayConfiguration.releaseDuration)
             model.setGroupDuration(overlayConfiguration.groupDuration)
@@ -383,7 +436,7 @@ struct ContentView: View {
         }
     }
 
-    private func sectionHeading(_ title: String, subtitle: String) -> some View {
+    private func sectionHeading(_ title: LocalizedStringKey, subtitle: LocalizedStringKey) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
                 .font(.headline)
@@ -394,7 +447,7 @@ struct ContentView: View {
     }
 
     private func settingSlider(
-        _ title: String,
+        _ title: LocalizedStringKey,
         value: Binding<Double>,
         range: ClosedRange<Double>,
         valueLabel: String,

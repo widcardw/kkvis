@@ -16,7 +16,7 @@ enum OverlayPosition: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    var title: String {
+    var title: LocalizedStringKey {
         switch self {
         case .topLeft: "左上"
         case .topCenter: "上方居中"
@@ -52,7 +52,7 @@ enum KeyCharacterMode: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    var title: String {
+    var title: LocalizedStringKey {
         switch self {
         case .uppercase: "全大写"
         case .lowercase: "全小写"
@@ -67,7 +67,7 @@ enum KeyDisplayStyle: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    var title: String {
+    var title: LocalizedStringKey {
         switch self {
         case .keycaps: "独立键帽"
         case .grouped: "按键分组"
