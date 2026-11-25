@@ -67,7 +67,7 @@ struct StageOverlayView: View {
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 12)
-        .frame(width: KeyOverlayLayout.stageSize.width, height: KeyOverlayLayout.stageSize.height)
+        .frame(width: configuration.stageWidth, height: KeyOverlayLayout.stageHeight)
         .background(
             .black.opacity(0.78),
             in: RoundedRectangle(cornerRadius: 18, style: .continuous)

@@ -28,6 +28,7 @@ struct ContentView: View {
 #if os(macOS)
     @Bindable var model: KeyDisplayModel
     let overlayController: KeyOverlayController
+    @State private var stageMaxCharactersText = ""
     @AppStorage("overlay.keyFontSize") private var keyFontSize = 20.0
     @AppStorage("overlay.keyPadding") private var keyPadding = 8.0
     @AppStorage("overlay.keycapSpacing") private var keycapSpacing = 6.0
@@ -36,6 +37,8 @@ struct ContentView: View {
     @AppStorage("overlay.groupDuration") private var groupDuration = 1.5
     @AppStorage("overlay.stageDuration") private var stageDuration = 2.0
     @AppStorage("overlay.stageMaxCharacters") private var stageMaxCharacters = 12.0
+    @AppStorage("overlay.stageWidth") private var stageWidth = Double(KeyOverlayLayout.defaultStageWidth)
+    @AppStorage("overlay.stageIdleHideDuration") private var stageIdleHideDuration = 60.0
     @AppStorage("overlay.position") private var positionRawValue = OverlayPosition.bottomCenter.rawValue
     @AppStorage("overlay.characterMode") private var characterModeRawValue = KeyCharacterMode.uppercase.rawValue
     @AppStorage("overlay.displayStyle") private var displayStyleRawValue = KeyDisplayStyle.keycaps.rawValue
@@ -64,6 +67,8 @@ struct ContentView: View {
             groupDuration: groupDuration,
             stageDuration: stageDuration,
             stageMaxCharacters: Int(stageMaxCharacters),
+            stageWidth: CGFloat(stageWidth),
+            stageIdleHideDuration: stageIdleHideDuration,
             characterMode: KeyCharacterMode(rawValue: characterModeRawValue) ?? .uppercase,
             displayStyle: KeyDisplayStyle(rawValue: displayStyleRawValue) ?? .keycaps,
             fallbackFontFamily: fallbackFontFamily
@@ -288,13 +293,53 @@ struct ContentView: View {
                             ),
                             step: 0.1
                         )
+                        HStack(spacing: 12) {
+                            Text("最多显示字符")
+                                .font(.subheadline)
+                                .frame(width: 104, alignment: .leading)
+                            TextField("", text: $stageMaxCharactersText)
+                                .textFieldStyle(.roundedBorder)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 72)
+                                .accessibilityLabel("最多显示字符")
+                                .onChange(of: stageMaxCharactersText) { _, value in
+                                    let digits = String(value.filter { $0.isASCII && $0.isNumber }.prefix(3))
+                                    if digits != value {
+                                        stageMaxCharactersText = digits
+                                        return
+                                    }
+                                    if let count = Int(digits), count > 0 {
+                                        stageMaxCharacters = Double(min(count, 100))
+                                    }
+                                }
+                                .onSubmit {
+                                    stageMaxCharactersText = String(Int(stageMaxCharacters))
+                                }
+                            Text("个")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer(minLength: 0)
+                        }
                         settingSlider(
-                            "最多显示字符",
-                            value: $stageMaxCharacters,
-                            range: 1...30,
-                            valueLabel: Int(stageMaxCharacters) >= 30 ? "∞" : "\(Int(stageMaxCharacters))",
-                            step: 1
+                            "Stage 宽度",
+                            value: $stageWidth,
+                            range: Double(KeyOverlayLayout.minimumStageWidth)...Double(KeyOverlayLayout.maximumStageWidth),
+                            valueLabel: "\(Int(stageWidth)) pt",
+                            step: 10
                         )
+                        HStack(spacing: 12) {
+                            Text("空闲时隐藏")
+                                .font(.subheadline)
+                                .frame(width: 104, alignment: .leading)
+                            Picker("空闲时隐藏", selection: $stageIdleHideDuration) {
+                                Text("永不隐藏").tag(0.0)
+                                Text("30 秒").tag(30.0)
+                                Text("60 秒").tag(60.0)
+                                Text("120 秒").tag(120.0)
+                            }
+                            .pickerStyle(.menu)
+                            Spacer(minLength: 0)
+                        }
                     }
                     .padding(16)
                     .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
@@ -405,10 +450,18 @@ struct ContentView: View {
         .preferredColorScheme(.dark)
         .environment(\.locale, interfaceLanguage.locale)
         .onAppear {
+            if stageMaxCharacters == 30 {
+                stageMaxCharacters = 100
+            }
+            let stageLimit = min(max(Int(stageMaxCharacters), 1), 100)
+            stageMaxCharacters = Double(stageLimit)
+            stageMaxCharactersText = String(stageLimit)
             model.setReleaseDuration(overlayConfiguration.releaseDuration)
             model.setGroupDuration(overlayConfiguration.groupDuration)
             model.setStageDuration(overlayConfiguration.stageDuration)
+            model.setStageIdleHideDuration(overlayConfiguration.stageIdleHideDuration)
             model.setStageMaxCharacters(overlayConfiguration.stageMaxCharacters)
+            model.setStageWidth(overlayConfiguration.stageWidth)
             model.setCharacterMode(overlayConfiguration.characterMode)
             model.setStageFont(
                 size: overlayConfiguration.fontSize,
@@ -419,30 +472,43 @@ struct ContentView: View {
                 keys: model.displayedKeys,
                 pressedKeyCodes: model.pressedKeyCodes,
                 stageHasFilled: model.stageHasFilled,
+                stageIsHidden: model.stageIsHidden,
                 configuration: overlayConfiguration
             )
         }
         .onChange(of: model.displayedKeys) { _, keyCodes in
-            overlayController.update(
+            overlayController.scheduleUpdate(
                 keys: keyCodes,
                 pressedKeyCodes: model.pressedKeyCodes,
                 stageHasFilled: model.stageHasFilled,
+                stageIsHidden: model.stageIsHidden,
                 configuration: overlayConfiguration
             )
         }
         .onChange(of: model.pressedKeyCodes) { _, pressedKeyCodes in
-            overlayController.update(
+            overlayController.scheduleUpdate(
                 keys: model.displayedKeys,
                 pressedKeyCodes: pressedKeyCodes,
                 stageHasFilled: model.stageHasFilled,
+                stageIsHidden: model.stageIsHidden,
+                configuration: overlayConfiguration
+            )
+        }
+        .onChange(of: model.stageIsHidden) { _, stageIsHidden in
+            overlayController.scheduleUpdate(
+                keys: model.displayedKeys,
+                pressedKeyCodes: model.pressedKeyCodes,
+                stageHasFilled: model.stageHasFilled,
+                stageIsHidden: stageIsHidden,
                 configuration: overlayConfiguration
             )
         }
         .onChange(of: model.stageHasFilled) { _, stageHasFilled in
-            overlayController.update(
+            overlayController.scheduleUpdate(
                 keys: model.displayedKeys,
                 pressedKeyCodes: model.pressedKeyCodes,
                 stageHasFilled: stageHasFilled,
+                stageIsHidden: model.stageIsHidden,
                 configuration: overlayConfiguration
             )
         }
@@ -450,17 +516,20 @@ struct ContentView: View {
             model.setReleaseDuration(configuration.releaseDuration)
             model.setGroupDuration(configuration.groupDuration)
             model.setStageDuration(configuration.stageDuration)
+            model.setStageIdleHideDuration(configuration.stageIdleHideDuration)
             model.setStageMaxCharacters(configuration.stageMaxCharacters)
+            model.setStageWidth(configuration.stageWidth)
             model.setCharacterMode(configuration.characterMode)
             model.setStageFont(
                 size: configuration.fontSize,
                 fallbackFontFamily: configuration.fallbackFontFamily
             )
             model.setDisplayStyle(configuration.displayStyle)
-            overlayController.update(
+            overlayController.scheduleUpdate(
                 keys: model.displayedKeys,
                 pressedKeyCodes: model.pressedKeyCodes,
                 stageHasFilled: model.stageHasFilled,
+                stageIsHidden: model.stageIsHidden,
                 configuration: configuration
             )
         }

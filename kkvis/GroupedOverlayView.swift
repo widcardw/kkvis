@@ -4,27 +4,44 @@ import SwiftUI
 struct GroupedOverlayView: View {
     let keys: [DisplayedKey]
     let configuration: KeyOverlayConfiguration
+    let maximumWidth: CGFloat
 
     var body: some View {
-        HStack(spacing: 0) {
-            ForEach(Array(keys.enumerated()), id: \.element.id) { index, key in
-                groupedKey(key)
-                    .padding(
-                        .leading,
-                        index == 0
-                            ? 0
-                            : KeyOverlayLayout.spacing(
-                                between: keys[index - 1],
-                                and: key
+        let rows = KeyOverlayLayout.groupedRows(
+            for: keys,
+            configuration: configuration,
+            maximumWidth: maximumWidth
+        )
+        let size = KeyOverlayLayout.size(for: keys, configuration: configuration)
+
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                HStack(spacing: 0) {
+                    ForEach(Array(row.enumerated()), id: \.element.id) { index, key in
+                        groupedKey(key)
+                            .padding(
+                                .leading,
+                                index == 0
+                                    ? 0
+                                    : KeyOverlayLayout.spacing(
+                                        between: row[index - 1],
+                                        and: key
+                                    )
                             )
-                    )
+                    }
+                }
             }
         }
         .padding(.horizontal, configuration.keyPadding + 10)
         .padding(.vertical, configuration.keyPadding + 6)
-        .background(.black.opacity(0.76), in: RoundedRectangle(cornerRadius: 16))
+        .frame(width: size.width, height: size.height, alignment: .leading)
+        .background(
+            .black.opacity(0.76),
+            in: RoundedRectangle(cornerRadius: 16, style: .circular)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .circular))
         .overlay {
-            RoundedRectangle(cornerRadius: 16)
+            RoundedRectangle(cornerRadius: 16, style: .circular)
                 .strokeBorder(.white.opacity(0.22), lineWidth: 1)
         }
     }

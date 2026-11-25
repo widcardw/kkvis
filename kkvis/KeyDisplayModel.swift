@@ -24,6 +24,7 @@ final class KeyDisplayModel {
     private(set) var pressedKeyCodes: [UInt16] = []
     private(set) var displayedKeys: [DisplayedKey] = []
     private(set) var stageHasFilled = false
+    private(set) var stageIsHidden = false
     var showPermissionAlert = false
     private(set) var displayStyle = KeyDisplayStyle.keycaps
 
@@ -31,12 +32,17 @@ final class KeyDisplayModel {
     @ObservationIgnored private var runLoopSource: CFRunLoopSource?
     @ObservationIgnored private var releaseTasks: [UInt16: Task<Void, Never>] = [:]
     @ObservationIgnored private var stageClearTask: Task<Void, Never>?
+    @ObservationIgnored private var stageIdleHideTask: Task<Void, Never>?
     @ObservationIgnored private var groupClearTask: Task<Void, Never>?
     @ObservationIgnored private var releaseDuration = 0.5
     @ObservationIgnored private var groupDuration = 1.5
     @ObservationIgnored private var stageDuration = 2.0
     @ObservationIgnored private var stageLastActivityTime: TimeInterval?
+    @ObservationIgnored private var stageLastInputTime: TimeInterval?
+    @ObservationIgnored private var stageIdleHideDuration = 60.0
+    @ObservationIgnored private var stageLoggedModifierKeyCodes: Set<UInt16> = []
     @ObservationIgnored private var stageMaxCharacters = 12
+    @ObservationIgnored private var stageWidth = KeyOverlayLayout.defaultStageWidth
     @ObservationIgnored private var stageFontSize: CGFloat = 20
     @ObservationIgnored private var stageFallbackFontFamily = "PingFang SC"
     @ObservationIgnored private var characterMode = KeyCharacterMode.uppercase
@@ -45,6 +51,8 @@ final class KeyDisplayModel {
     @ObservationIgnored private var lastCharacterKeyCode: UInt16?
 
     private static let modifierKeyCodes: Set<UInt16> = [54, 55, 56, 57, 58, 59, 60, 61, 62, 63]
+    private static let stageTextModifierKeyCodes: Set<UInt16> = [54, 55, 58, 59, 61, 62]
+    private static let groupedTextModifierKeyCodes: Set<UInt16> = [54, 55, 56, 58, 59, 60, 61, 62]
 
     func startMonitoring() {
         guard CGPreflightListenEventAccess() || CGRequestListenEventAccess() else {
@@ -106,6 +114,7 @@ final class KeyDisplayModel {
         pressedKeyCodes.removeAll()
         displayedKeys.removeAll()
         stageHasFilled = false
+        stageLoggedModifierKeyCodes.removeAll()
         pressCounts.removeAll()
         releaseTimes.removeAll()
         lastCharacterKeyCode = nil
@@ -150,16 +159,39 @@ final class KeyDisplayModel {
         }
     }
 
-    func setStageMaxCharacters(_ count: Int) {
-        let selectedLimit = min(max(count, 1), 30)
-        let effectiveLimit = selectedLimit == 30 ? 100 : selectedLimit
-        guard effectiveLimit != stageMaxCharacters else { return }
-        stageMaxCharacters = effectiveLimit
+    func setStageIdleHideDuration(_ duration: Double) {
+        let duration = max(0, duration)
+        guard duration != stageIdleHideDuration else { return }
+        stageIdleHideDuration = duration
+
         guard displayStyle == .stage else { return }
-        let contentWidth = stageContentWidth
-        stageHasFilled = displayedKeys.count >= stageMaxCharacters
-            || contentWidth >= KeyOverlayLayout.stageUsableWidth
+        if duration == 0 {
+            stageIdleHideTask?.cancel()
+            stageIdleHideTask = nil
+            stageIsHidden = false
+        } else if let stageLastInputTime {
+            stageIsHidden = false
+            let elapsed = ProcessInfo.processInfo.systemUptime - stageLastInputTime
+            scheduleStageHide(after: duration - elapsed)
+        }
+    }
+
+    func setStageMaxCharacters(_ count: Int) {
+        let count = min(max(count, 1), 100)
+        guard count != stageMaxCharacters else { return }
+        stageMaxCharacters = count
+        guard displayStyle == .stage else { return }
         trimStageCharacters()
+    }
+
+    func setStageWidth(_ width: CGFloat) {
+        let width = min(max(width, KeyOverlayLayout.minimumStageWidth), KeyOverlayLayout.maximumStageWidth)
+        guard width != stageWidth else { return }
+        stageWidth = width
+        if displayStyle == .stage {
+            stageHasFilled = stageContentWidth >= KeyOverlayLayout.stageUsableWidth(stageWidth)
+            trimStageCharacters()
+        }
     }
 
     func setCharacterMode(_ mode: KeyCharacterMode) {
@@ -175,6 +207,7 @@ final class KeyDisplayModel {
         stageFontSize = size
         stageFallbackFontFamily = fallbackFontFamily
         if displayStyle == .stage {
+            stageHasFilled = stageContentWidth >= KeyOverlayLayout.stageUsableWidth(stageWidth)
             trimStageCharacters()
         }
     }
@@ -187,13 +220,21 @@ final class KeyDisplayModel {
         stageClearTask?.cancel()
         stageClearTask = nil
         stageLastActivityTime = nil
+        stageIdleHideTask?.cancel()
+        stageIdleHideTask = nil
+        stageLastInputTime = nil
+        stageIsHidden = false
         stageHasFilled = false
+        stageLoggedModifierKeyCodes.removeAll()
         groupClearTask?.cancel()
         groupClearTask = nil
         displayedKeys.removeAll()
         pressCounts.removeAll()
         releaseTimes.removeAll()
         lastCharacterKeyCode = nil
+        if style == .stage {
+            recordStageInput()
+        }
     }
 
     fileprivate func handle(keyCode: UInt16, isDown: Bool, isModified: Bool = false) {
@@ -203,9 +244,13 @@ final class KeyDisplayModel {
             let isModifier = Self.modifierKeyCodes.contains(keyCode)
             if displayStyle == .stage {
                 pressedKeyCodes.append(keyCode)
+                recordStageInput()
                 stageLastActivityTime = ProcessInfo.processInfo.systemUptime
                 scheduleStageClear(after: stageDuration)
-                if !isModifier {
+                if isModifier {
+                    appendStageModifiers(isModified: isModified)
+                } else {
+                    appendStageModifiers(isModified: isModified)
                     if let lastKey = displayedKeys.last,
                        lastKey.keyCode == keyCode,
                        (characterMode != .modified || lastKey.isModified == isModified) {
@@ -258,6 +303,9 @@ final class KeyDisplayModel {
 
             let key = DisplayedKey(keyCode: keyCode, isModified: isModified, pressCount: pressCount)
             if displayStyle == .grouped {
+                if !isModifier && !isRepeat {
+                    appendGroupedModifiers(isModified: isModified)
+                }
                 if isRepeat, let lastKey = displayedKeys.last {
                     displayedKeys[displayedKeys.count - 1] = DisplayedKey(
                         id: lastKey.id,
@@ -282,6 +330,8 @@ final class KeyDisplayModel {
             guard pressedKeyCodes.contains(keyCode) else { return }
             pressedKeyCodes.removeAll { $0 == keyCode }
             if displayStyle == .stage {
+                stageLoggedModifierKeyCodes.remove(keyCode)
+                recordStageInput()
                 return
             }
             releaseTimes[keyCode] = ProcessInfo.processInfo.systemUptime
@@ -316,14 +366,57 @@ final class KeyDisplayModel {
         displayedKeys.removeAll()
     }
 
+    private func appendGroupedModifiers(isModified: Bool) {
+        let activeModifiers = pressedKeyCodes.filter {
+            Self.groupedTextModifierKeyCodes.contains($0)
+        }
+        guard !activeModifiers.isEmpty else { return }
+
+        let currentModifierSuffix = displayedKeys.suffix(activeModifiers.count).map(\.keyCode)
+        guard currentModifierSuffix != activeModifiers else { return }
+
+        for keyCode in activeModifiers {
+            displayedKeys.append(
+                DisplayedKey(keyCode: keyCode, isModified: isModified, pressCount: 1)
+            )
+        }
+    }
+
+    private func appendStageModifiers(isModified: Bool) {
+        let activeModifiers = pressedKeyCodes.filter {
+            Self.stageTextModifierKeyCodes.contains($0)
+                || Self.isShiftKeyCode($0)
+        }
+        let hasShift = activeModifiers.contains(where: Self.isShiftKeyCode)
+        let hasOtherModifier = activeModifiers.contains {
+            Self.stageTextModifierKeyCodes.contains($0)
+        }
+        let eligibleModifiers = activeModifiers.filter {
+            Self.stageTextModifierKeyCodes.contains($0)
+                || (hasShift && hasOtherModifier && Self.isShiftKeyCode($0))
+        }
+
+        for keyCode in eligibleModifiers where !stageLoggedModifierKeyCodes.contains(keyCode) {
+            displayedKeys.append(
+                DisplayedKey(keyCode: keyCode, isModified: isModified, pressCount: 1)
+            )
+            stageLoggedModifierKeyCodes.insert(keyCode)
+        }
+        trimStageCharacters()
+    }
+
+    private static func isShiftKeyCode(_ keyCode: UInt16) -> Bool {
+        keyCode == 56 || keyCode == 60
+    }
+
     private func trimStageCharacters() {
-        if displayedKeys.count >= stageMaxCharacters
-            || stageContentWidth >= KeyOverlayLayout.stageUsableWidth {
+        if stageContentWidth >= KeyOverlayLayout.stageUsableWidth(stageWidth) {
             stageHasFilled = true
         }
 
         while displayedKeys.count > stageMaxCharacters
-            || (displayedKeys.count > 1 && stageContentWidth > KeyOverlayLayout.stageUsableWidth) {
+            || (stageHasFilled && displayedKeys.count > 1
+                && stageContentWidth > KeyOverlayLayout.stageUsableWidth(stageWidth)) {
             displayedKeys.removeFirst()
         }
     }
@@ -358,9 +451,38 @@ final class KeyDisplayModel {
 
     private func clearStageCharacters() {
         displayedKeys.removeAll()
+        stageLoggedModifierKeyCodes.removeAll()
         stageLastActivityTime = nil
         stageHasFilled = false
         stageClearTask = nil
+    }
+
+    private func recordStageInput() {
+        stageLastInputTime = ProcessInfo.processInfo.systemUptime
+        stageIsHidden = false
+        guard stageIdleHideDuration > 0 else { return }
+        scheduleStageHide(after: stageIdleHideDuration)
+    }
+
+    private func scheduleStageHide(after duration: Double) {
+        stageIdleHideTask?.cancel()
+        guard duration > 0 else {
+            stageIsHidden = true
+            stageIdleHideTask = nil
+            return
+        }
+
+        let delay = UInt64(duration * 1_000_000_000)
+        stageIdleHideTask = Task { @MainActor [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: delay)
+            } catch {
+                return
+            }
+            guard let self, !Task.isCancelled, self.displayStyle == .stage else { return }
+            self.stageIsHidden = true
+            self.stageIdleHideTask = nil
+        }
     }
 
     private func scheduleGroupClear() {

@@ -87,14 +87,78 @@ struct KeyOverlayConfiguration: Equatable {
     var groupDuration: Double
     var stageDuration: Double
     var stageMaxCharacters: Int
+    var stageWidth: CGFloat
+    var stageIdleHideDuration: Double
     var characterMode: KeyCharacterMode
     var displayStyle: KeyDisplayStyle
     var fallbackFontFamily: String
 }
 
 enum KeyOverlayLayout {
-    static let stageSize = NSSize(width: 620, height: 116)
-    static let stageUsableWidth = stageSize.width - 48
+    static let defaultStageWidth: CGFloat = 620
+    static let minimumStageWidth: CGFloat = 360
+    static let maximumStageWidth: CGFloat = 1200
+    static let stageHeight: CGFloat = 116
+    static let stageHorizontalPadding: CGFloat = 24
+
+    static func stageUsableWidth(_ width: CGFloat) -> CGFloat {
+        width - stageHorizontalPadding * 2
+    }
+
+    static func maximumOverlayWidth(configuration: KeyOverlayConfiguration) -> CGFloat {
+        let screen = NSScreen.screens.first(where: { $0.frame.origin == .zero }) ?? NSScreen.screens.first
+        guard let screen else { return 800 }
+        return max(120, screen.visibleFrame.width - configuration.edgeMargin * 2)
+    }
+
+    static func groupedRows(
+        for keys: [DisplayedKey],
+        configuration: KeyOverlayConfiguration,
+        maximumWidth: CGFloat
+    ) -> [[DisplayedKey]] {
+        guard !keys.isEmpty else { return [] }
+
+        let horizontalPadding = configuration.keyPadding + 10
+        let contentWidth = max(40, maximumWidth - horizontalPadding * 2)
+        var rows: [[DisplayedKey]] = [[]]
+        var rowWidth: CGFloat = 0
+
+        for key in keys {
+            let itemWidth = groupedItemWidth(for: key, configuration: configuration)
+            let gap = rows[rows.count - 1].last.map {
+                spacing(between: $0, and: key)
+            } ?? 0
+            if !rows[rows.count - 1].isEmpty, rowWidth + gap + itemWidth > contentWidth {
+                rows.append([key])
+                rowWidth = itemWidth
+            } else {
+                rows[rows.count - 1].append(key)
+                rowWidth += gap + itemWidth
+            }
+        }
+        return rows
+    }
+
+    static func groupedItemWidth(for key: DisplayedKey, configuration: KeyOverlayConfiguration) -> CGFloat {
+        let font = KeyOverlayFont.nsFont(
+            size: configuration.fontSize,
+            weight: .semibold,
+            fallbackFamily: configuration.fallbackFontFamily
+        )
+        let labelWidth = (KeyLabel.name(for: key, mode: configuration.characterMode) as NSString)
+            .size(withAttributes: [.font: font])
+            .width
+        guard key.pressCount >= 2 else { return labelWidth }
+
+        let badgeFont = NSFont.systemFont(
+            ofSize: max(9, configuration.fontSize * 0.58),
+            weight: .bold
+        )
+        let badgeWidth = ("×\(key.pressCount)" as NSString)
+            .size(withAttributes: [.font: badgeFont])
+            .width
+        return labelWidth + badgeWidth + 3
+    }
 
     static func measuredStageContentWidth(
         for keys: [DisplayedKey],
@@ -141,6 +205,8 @@ private final class KeyOverlayPresentation {
         groupDuration: 1.5,
         stageDuration: 2,
         stageMaxCharacters: 12,
+        stageWidth: KeyOverlayLayout.defaultStageWidth,
+        stageIdleHideDuration: 60,
         characterMode: .uppercase,
         displayStyle: .keycaps,
         fallbackFontFamily: "PingFang SC"
@@ -155,31 +221,34 @@ private final class KeyOverlayPresentation {
     }
 }
 
-private extension KeyOverlayLayout {
+extension KeyOverlayLayout {
     static func size(for keys: [DisplayedKey], configuration: KeyOverlayConfiguration) -> NSSize {
         if configuration.displayStyle == .stage {
-            return stageSize
+            return NSSize(width: configuration.stageWidth, height: stageHeight)
         }
 
         if configuration.displayStyle == .grouped {
             let horizontalPadding = configuration.keyPadding + 10
             let verticalPadding = configuration.keyPadding + 6
-            let textWidth = keys.reduce(CGFloat.zero) { total, key in
-                let label = KeyLabel.name(for: key, mode: configuration.characterMode)
-                let badgeCount = key.pressCount >= 2 ? ("×\(key.pressCount)" as NSString).length : 0
-                let textCount = (label as NSString).length + badgeCount
-                return total + CGFloat(textCount) * configuration.fontSize * 0.62
-                    + (badgeCount > 0 ? 3 : 0)
-            }
-            let spacing = keys.indices.dropFirst().reduce(CGFloat.zero) { total, index in
-                total + Self.spacing(
-                    between: keys[index - 1],
-                    and: keys[index]
-                )
-            }
+            let maximumWidth = maximumOverlayWidth(configuration: configuration)
+            let rows = groupedRows(
+                for: keys,
+                configuration: configuration,
+                maximumWidth: maximumWidth
+            )
+            let textWidth = rows.map { row in
+                row.enumerated().reduce(CGFloat.zero) { total, item in
+                    total + groupedItemWidth(for: item.element, configuration: configuration)
+                        + (item.offset > 0 ? spacing(between: row[item.offset - 1], and: item.element) : 0)
+                }
+            }.max() ?? 0
+            let rowSpacing = CGFloat(max(0, rows.count - 1)) * 4
+            let height = CGFloat(rows.count) * configuration.fontSize
+                + rowSpacing
+                + verticalPadding * 2
             return NSSize(
-                width: max(80, textWidth + spacing + horizontalPadding * 2),
-                height: configuration.fontSize + verticalPadding * 2
+                width: min(maximumWidth, max(80, textWidth + horizontalPadding * 2)),
+                height: height
             )
         }
 
@@ -204,11 +273,39 @@ private extension KeyOverlayLayout {
 final class KeyOverlayController {
     @ObservationIgnored private var panel: NSPanel?
     @ObservationIgnored private var presentation = KeyOverlayPresentation()
+    @ObservationIgnored private var pendingUpdateTask: Task<Void, Never>?
+
+    func scheduleUpdate(
+        keys: [DisplayedKey],
+        pressedKeyCodes: [UInt16],
+        stageHasFilled: Bool,
+        stageIsHidden: Bool,
+        configuration: KeyOverlayConfiguration
+    ) {
+        pendingUpdateTask?.cancel()
+        pendingUpdateTask = Task { @MainActor [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: 16_000_000)
+            } catch {
+                return
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.update(
+                keys: keys,
+                pressedKeyCodes: pressedKeyCodes,
+                stageHasFilled: stageHasFilled,
+                stageIsHidden: stageIsHidden,
+                configuration: configuration
+            )
+            self.pendingUpdateTask = nil
+        }
+    }
 
     func update(
         keys: [DisplayedKey],
         pressedKeyCodes: [UInt16],
         stageHasFilled: Bool,
+        stageIsHidden: Bool,
         configuration: KeyOverlayConfiguration
     ) {
         presentation.configuration = configuration
@@ -216,6 +313,11 @@ final class KeyOverlayController {
         presentation.pressedKeyCodes = pressedKeyCodes
         presentation.stageHasFilled = stageHasFilled
         let visibleKeys = presentation.visibleKeys
+
+        if configuration.displayStyle == .stage, stageIsHidden {
+            panel?.orderOut(nil)
+            return
+        }
 
         guard !visibleKeys.isEmpty || configuration.displayStyle == .stage else {
             panel?.orderOut(nil)
@@ -308,7 +410,11 @@ private struct KeyOverlayView: View {
                     configuration: configuration
                 )
             } else if configuration.displayStyle == .grouped {
-                GroupedOverlayView(keys: visibleKeys, configuration: configuration)
+                GroupedOverlayView(
+                    keys: visibleKeys,
+                    configuration: configuration,
+                    maximumWidth: KeyOverlayLayout.maximumOverlayWidth(configuration: configuration)
+                )
             } else {
                 KeycapsOverlayView(keys: visibleKeys, configuration: configuration)
             }
