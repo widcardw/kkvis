@@ -43,6 +43,24 @@ enum OverlayPosition: String, CaseIterable, Identifiable {
         case .bottomRight: "arrow.down.right"
         }
     }
+
+    /// 分组气泡在竖直堆叠时的水平对齐方式，跟随所选位置。
+    var horizontalAlignment: HorizontalAlignment {
+        switch self {
+        case .topLeft, .centerLeft, .bottomLeft: .leading
+        case .topCenter, .center, .bottomCenter: .center
+        case .topRight, .centerRight, .bottomRight: .trailing
+        }
+    }
+
+    /// 分组气泡整体在面板内的竖直对齐方式，跟随所选位置。
+    var verticalAlignment: VerticalAlignment {
+        switch self {
+        case .topLeft, .topCenter, .topRight: .top
+        case .centerLeft, .center, .centerRight: .center
+        case .bottomLeft, .bottomCenter, .bottomRight: .bottom
+        }
+    }
 }
 
 enum KeyCharacterMode: String, CaseIterable, Identifiable {
@@ -85,6 +103,7 @@ struct KeyOverlayConfiguration: Equatable {
     var edgeMargin: CGFloat
     var releaseDuration: Double
     var groupDuration: Double
+    var groupWidthRatioPercent: Double
     var stageDuration: Double
     var stageMaxCharacters: Int
     var stageWidth: CGFloat
@@ -109,34 +128,6 @@ enum KeyOverlayLayout {
         let screen = NSScreen.screens.first(where: { $0.frame.origin == .zero }) ?? NSScreen.screens.first
         guard let screen else { return 800 }
         return max(120, screen.visibleFrame.width - configuration.edgeMargin * 2)
-    }
-
-    static func groupedRows(
-        for keys: [DisplayedKey],
-        configuration: KeyOverlayConfiguration,
-        maximumWidth: CGFloat
-    ) -> [[DisplayedKey]] {
-        guard !keys.isEmpty else { return [] }
-
-        let horizontalPadding = configuration.keyPadding + 10
-        let contentWidth = max(40, maximumWidth - horizontalPadding * 2)
-        var rows: [[DisplayedKey]] = [[]]
-        var rowWidth: CGFloat = 0
-
-        for key in keys {
-            let itemWidth = groupedItemWidth(for: key, configuration: configuration)
-            let gap = rows[rows.count - 1].last.map {
-                spacing(between: $0, and: key)
-            } ?? 0
-            if !rows[rows.count - 1].isEmpty, rowWidth + gap + itemWidth > contentWidth {
-                rows.append([key])
-                rowWidth = itemWidth
-            } else {
-                rows[rows.count - 1].append(key)
-                rowWidth += gap + itemWidth
-            }
-        }
-        return rows
     }
 
     static func groupedItemWidth(for key: DisplayedKey, configuration: KeyOverlayConfiguration) -> CGFloat {
@@ -195,6 +186,8 @@ private final class KeyOverlayPresentation {
     var keys: [DisplayedKey] = []
     var pressedKeyCodes: [UInt16] = []
     var stageHasFilled = false
+    var groups: [KeyGroup] = []
+
     var configuration = KeyOverlayConfiguration(
         position: .bottomCenter,
         fontSize: 20,
@@ -203,6 +196,7 @@ private final class KeyOverlayPresentation {
         edgeMargin: 36,
         releaseDuration: 0.5,
         groupDuration: 1.5,
+        groupWidthRatioPercent: 40,
         stageDuration: 2,
         stageMaxCharacters: 12,
         stageWidth: KeyOverlayLayout.defaultStageWidth,
@@ -219,6 +213,15 @@ private final class KeyOverlayPresentation {
         }
         return hasOtherModifier ? keys : keys.filter { ![56, 60].contains($0.keyCode) }
     }
+
+    var visibleGroups: [KeyGroup] {
+        // 只显示最近的若干个气泡（最新在末尾），与面板固定槽位数一致。
+        let limit = KeyOverlayLayout.groupedMaxVisibleBubbles
+        if groups.count > limit {
+            return Array(groups.suffix(limit))
+        }
+        return groups
+    }
 }
 
 extension KeyOverlayLayout {
@@ -228,28 +231,8 @@ extension KeyOverlayLayout {
         }
 
         if configuration.displayStyle == .grouped {
-            let horizontalPadding = configuration.keyPadding + 10
-            let verticalPadding = configuration.keyPadding + 6
-            let maximumWidth = maximumOverlayWidth(configuration: configuration)
-            let rows = groupedRows(
-                for: keys,
-                configuration: configuration,
-                maximumWidth: maximumWidth
-            )
-            let textWidth = rows.map { row in
-                row.enumerated().reduce(CGFloat.zero) { total, item in
-                    total + groupedItemWidth(for: item.element, configuration: configuration)
-                        + (item.offset > 0 ? spacing(between: row[item.offset - 1], and: item.element) : 0)
-                }
-            }.max() ?? 0
-            let rowSpacing = CGFloat(max(0, rows.count - 1)) * 4
-            let height = CGFloat(rows.count) * configuration.fontSize
-                + rowSpacing
-                + verticalPadding * 2
-            return NSSize(
-                width: min(maximumWidth, max(80, textWidth + horizontalPadding * 2)),
-                height: height
-            )
+            // grouped 模式已不再使用 keys，改为基于 KeyGroup 的多气泡布局，由 size(forGroups:) 处理
+            return .zero
         }
 
         let keySize = configuration.fontSize + configuration.keyPadding * 2 + 12
@@ -266,6 +249,122 @@ extension KeyOverlayLayout {
             height: keySize + 20
         )
     }
+
+    /// 分组模式同时可见的气泡槽位数上限。面板高度按此固定，
+    /// 使气泡增减时面板尺寸不变，旧气泡消失后剩余气泡位置保持稳定。
+    static let groupedMaxVisibleBubbles = 4
+
+    static func size(forGroups groups: [KeyGroup], configuration: KeyOverlayConfiguration) -> NSSize {
+        guard !groups.isEmpty else { return .zero }
+
+        let bubbleSpacing: CGFloat = 8
+        // 面板宽度固定为"屏幕可用宽度 × 最大宽度占比"，避免气泡增减导致左右跳动。
+        let panelWidth = min(
+            maximumOverlayWidth(configuration: configuration),
+            groupedMaxWidth(
+                ratioPercent: configuration.groupWidthRatioPercent,
+                fontSize: configuration.fontSize,
+                characterMode: configuration.characterMode,
+                fallbackFontFamily: configuration.fallbackFontFamily
+            )
+        )
+
+        // 面板高度按固定槽位数计算（不随实际气泡数量变化）。
+        let singleBubbleHeight = bubbleHeight(for: KeyGroup(), configuration: configuration)
+        let slotCount = CGFloat(groupedMaxVisibleBubbles)
+        let fixedHeight = slotCount * singleBubbleHeight + (slotCount - 1) * bubbleSpacing
+
+        return NSSize(
+            width: max(80, panelWidth),
+            height: max(1, fixedHeight)
+        )
+    }
+
+    static func groupWidth(for group: KeyGroup, configuration: KeyOverlayConfiguration) -> CGFloat {
+        var width: CGFloat = 0
+        for (index, key) in group.keys.enumerated() {
+            if index > 0 {
+                width += groupedSpacing(between: group.keys[index - 1], and: key, fontSize: configuration.fontSize)
+            }
+            width += groupedItemWidth(for: key, configuration: configuration)
+        }
+        return width
+    }
+
+    static func bubbleHeight(for group: KeyGroup, configuration: KeyOverlayConfiguration) -> CGFloat {
+        // 与 GroupedBubble 视图一致：字体行高 + 上下各 keyPadding + 6
+        let font = KeyOverlayFont.nsFont(
+            size: configuration.fontSize,
+            weight: .semibold,
+            fallbackFamily: configuration.fallbackFontFamily
+        )
+        let textHeight = font.ascender - font.descender + font.leading
+        return textHeight + (configuration.keyPadding + 6) * 2
+    }
+
+    /// 单个气泡允许的最大内容宽度（屏幕可用宽度 × 百分比）。
+    /// 分组气泡内相邻按键的水平间距：普通字符之间给一个基于字号的字距，
+    /// 修饰键/特殊键额外再加间距，避免字符挤在一起。
+    static func groupedSpacing(
+        between first: DisplayedKey,
+        and second: DisplayedKey,
+        fontSize: CGFloat
+    ) -> CGFloat {
+        let base = fontSize * 0.08
+        return spacing(between: first, and: second, additionalSpacing: base)
+    }
+
+    static func groupedMaxWidth(
+        ratioPercent: Double,
+        fontSize: CGFloat,
+        characterMode: KeyCharacterMode,
+        fallbackFontFamily: String
+    ) -> CGFloat {
+        let screen = NSScreen.screens.first(where: { $0.frame.origin == .zero }) ?? NSScreen.screens.first
+        let screenWidth = screen?.visibleFrame.width ?? 1440
+        let ratio = min(max(ratioPercent, 20), 100) / 100
+        return screenWidth * ratio
+    }
+
+    /// 计算一组按键（尚未构成 KeyGroup 时）的水平内容宽度。
+    static func groupWidth(
+        forKeys keys: [DisplayedKey],
+        characterMode: KeyCharacterMode,
+        fontSize: CGFloat,
+        fallbackFontFamily: String
+    ) -> CGFloat {
+        var width: CGFloat = 0
+        for (index, key) in keys.enumerated() {
+            if index > 0 {
+                width += groupedSpacing(between: keys[index - 1], and: key, fontSize: fontSize)
+            }
+            width += keyItemWidth(for: key, characterMode: characterMode, fontSize: fontSize, fallbackFontFamily: fallbackFontFamily)
+        }
+        return width
+    }
+
+    private static func keyItemWidth(
+        for key: DisplayedKey,
+        characterMode: KeyCharacterMode,
+        fontSize: CGFloat,
+        fallbackFontFamily: String
+    ) -> CGFloat {
+        let font = KeyOverlayFont.nsFont(size: fontSize, weight: .semibold, fallbackFamily: fallbackFontFamily)
+        let labelWidth = (KeyLabel.name(for: key, mode: characterMode) as NSString)
+            .size(withAttributes: [.font: font])
+            .width
+        guard key.pressCount >= 2 else { return labelWidth }
+
+        let badgeFont = NSFont.systemFont(ofSize: max(9, fontSize * 0.58), weight: .bold)
+        let badgeWidth = ("×\(key.pressCount)" as NSString)
+            .size(withAttributes: [.font: badgeFont])
+            .width
+        return labelWidth + badgeWidth + 3
+    }
+
+    static func verticalBubblePadding(configuration: KeyOverlayConfiguration) -> CGFloat {
+        configuration.keyPadding + 3
+    }
 }
 
 @MainActor
@@ -277,6 +376,7 @@ final class KeyOverlayController {
 
     func scheduleUpdate(
         keys: [DisplayedKey],
+        groups: [KeyGroup],
         pressedKeyCodes: [UInt16],
         stageHasFilled: Bool,
         stageIsHidden: Bool,
@@ -292,6 +392,7 @@ final class KeyOverlayController {
             guard let self, !Task.isCancelled else { return }
             self.update(
                 keys: keys,
+                groups: groups,
                 pressedKeyCodes: pressedKeyCodes,
                 stageHasFilled: stageHasFilled,
                 stageIsHidden: stageIsHidden,
@@ -303,6 +404,7 @@ final class KeyOverlayController {
 
     func update(
         keys: [DisplayedKey],
+        groups: [KeyGroup],
         pressedKeyCodes: [UInt16],
         stageHasFilled: Bool,
         stageIsHidden: Bool,
@@ -310,28 +412,50 @@ final class KeyOverlayController {
     ) {
         presentation.configuration = configuration
         presentation.keys = keys
+        presentation.groups = groups
         presentation.pressedKeyCodes = pressedKeyCodes
         presentation.stageHasFilled = stageHasFilled
         let visibleKeys = presentation.visibleKeys
+        let visibleGroups = presentation.visibleGroups
 
         if configuration.displayStyle == .stage, stageIsHidden {
             panel?.orderOut(nil)
             return
         }
 
-        guard !visibleKeys.isEmpty || configuration.displayStyle == .stage else {
+        let hasContent: Bool
+        if configuration.displayStyle == .grouped {
+            hasContent = !visibleGroups.isEmpty
+        } else {
+            hasContent = !visibleKeys.isEmpty || configuration.displayStyle == .stage
+        }
+        guard hasContent else {
             panel?.orderOut(nil)
             return
         }
 
         let panel = makePanelIfNeeded()
-        let panelSize = KeyOverlayLayout.size(for: visibleKeys, configuration: configuration)
-        if panel.frame.size != panelSize {
+        let panelSize: NSSize
+        if configuration.displayStyle == .grouped {
+            panelSize = KeyOverlayLayout.size(forGroups: visibleGroups, configuration: configuration)
+        } else {
+            panelSize = KeyOverlayLayout.size(for: visibleKeys, configuration: configuration)
+        }
+        let previousMinY = panel.frame.minY
+        let sizeChanged = panel.frame.size != panelSize
+        if sizeChanged {
             panel.setContentSize(panelSize)
         }
 
         if let screen = NSScreen.screens.first(where: { $0.frame.origin == .zero }) ?? NSScreen.screens.first {
             position(panel, on: screen, configuration: configuration)
+            // 分组气泡从上往下增长，为保持"新气泡出现在下方、旧气泡上浮"的稳定观感，
+            // 高度变化时固定底边，让面板向上生长。
+            if configuration.displayStyle == .grouped, sizeChanged, panel.isVisible {
+                var frame = panel.frame
+                frame.origin.y = previousMinY
+                panel.setFrame(frame, display: false)
+            }
         }
 
         if !panel.isVisible {
@@ -399,27 +523,36 @@ private struct KeyOverlayView: View {
 
     var body: some View {
         let configuration = presentation.configuration
-        let visibleKeys = presentation.visibleKeys
-        let panelSize = KeyOverlayLayout.size(for: visibleKeys, configuration: configuration)
         Group {
             if configuration.displayStyle == .stage {
                 StageOverlayView(
-                    keys: visibleKeys,
+                    keys: presentation.visibleKeys,
                     pressedKeyCodes: presentation.pressedKeyCodes,
                     stageHasFilled: presentation.stageHasFilled,
                     configuration: configuration
                 )
-            } else if configuration.displayStyle == .grouped {
-                GroupedOverlayView(
-                    keys: visibleKeys,
-                    configuration: configuration,
-                    maximumWidth: KeyOverlayLayout.maximumOverlayWidth(configuration: configuration)
+                .frame(
+                    width: configuration.stageWidth,
+                    height: KeyOverlayLayout.stageHeight,
+                    alignment: .topLeading
                 )
+            } else if configuration.displayStyle == .grouped {
+                let alignment = Alignment(
+                    horizontal: configuration.position.horizontalAlignment,
+                    vertical: configuration.position.verticalAlignment
+                )
+                GroupedOverlayView(
+                    groups: presentation.visibleGroups,
+                    configuration: configuration
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
             } else {
+                let visibleKeys = presentation.visibleKeys
+                let panelSize = KeyOverlayLayout.size(for: visibleKeys, configuration: configuration)
                 KeycapsOverlayView(keys: visibleKeys, configuration: configuration)
+                    .frame(width: panelSize.width, height: panelSize.height, alignment: .center)
             }
         }
-        .frame(width: panelSize.width, height: panelSize.height)
         .background(.clear)
     }
 }

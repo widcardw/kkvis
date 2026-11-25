@@ -17,12 +17,27 @@ struct DisplayedKey: Identifiable, Equatable {
     }
 }
 
+/// 一行按键气泡。累积行语义（日志滚屏）：
+/// keys 持续追加，宽度达到阈值后冻结，新气泡承接后续按键。
+struct KeyGroup: Identifiable, Equatable {
+    let id: UUID
+    var keys: [DisplayedKey]
+    let createdAt: TimeInterval
+
+    init(id: UUID = UUID(), keys: [DisplayedKey] = [], createdAt: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        self.id = id
+        self.keys = keys
+        self.createdAt = createdAt
+    }
+}
+
 @MainActor
 @Observable
 final class KeyDisplayModel {
     private(set) var isMonitoring = false
     private(set) var pressedKeyCodes: [UInt16] = []
     private(set) var displayedKeys: [DisplayedKey] = []
+    private(set) var groups: [KeyGroup] = []
     private(set) var stageHasFilled = false
     private(set) var stageIsHidden = false
     var showPermissionAlert = false
@@ -33,9 +48,10 @@ final class KeyDisplayModel {
     @ObservationIgnored private var releaseTasks: [UInt16: Task<Void, Never>] = [:]
     @ObservationIgnored private var stageClearTask: Task<Void, Never>?
     @ObservationIgnored private var stageIdleHideTask: Task<Void, Never>?
-    @ObservationIgnored private var groupClearTask: Task<Void, Never>?
+    @ObservationIgnored private var groupExpirationTasks: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var releaseDuration = 0.5
     @ObservationIgnored private var groupDuration = 1.5
+    @ObservationIgnored private var groupWidthRatioPercent = 40.0
     @ObservationIgnored private var stageDuration = 2.0
     @ObservationIgnored private var stageLastActivityTime: TimeInterval?
     @ObservationIgnored private var stageLastInputTime: TimeInterval?
@@ -109,10 +125,11 @@ final class KeyDisplayModel {
         stageClearTask?.cancel()
         stageClearTask = nil
         stageLastActivityTime = nil
-        groupClearTask?.cancel()
-        groupClearTask = nil
+        groupExpirationTasks.values.forEach { $0.cancel() }
+        groupExpirationTasks.removeAll()
         pressedKeyCodes.removeAll()
         displayedKeys.removeAll()
+        groups.removeAll()
         stageHasFilled = false
         stageLoggedModifierKeyCodes.removeAll()
         pressCounts.removeAll()
@@ -141,11 +158,15 @@ final class KeyDisplayModel {
     }
 
     func setGroupDuration(_ duration: Double) {
-        let duration = min(max(duration, 0.5), 5)
+        let duration = min(max(duration, 0.5), 10)
         guard duration != groupDuration else { return }
         groupDuration = duration
-        guard displayStyle == .grouped, pressedKeyCodes.isEmpty, !displayedKeys.isEmpty else { return }
-        scheduleGroupClear()
+    }
+
+    func setGroupWidthRatioPercent(_ percent: Double) {
+        let percent = min(max(percent, 20), 100)
+        guard percent != groupWidthRatioPercent else { return }
+        groupWidthRatioPercent = percent
     }
 
     func setStageDuration(_ duration: Double) {
@@ -226,9 +247,10 @@ final class KeyDisplayModel {
         stageIsHidden = false
         stageHasFilled = false
         stageLoggedModifierKeyCodes.removeAll()
-        groupClearTask?.cancel()
-        groupClearTask = nil
+        groupExpirationTasks.values.forEach { $0.cancel() }
+        groupExpirationTasks.removeAll()
         displayedKeys.removeAll()
+        groups.removeAll()
         pressCounts.removeAll()
         releaseTimes.removeAll()
         lastCharacterKeyCode = nil
@@ -279,8 +301,11 @@ final class KeyDisplayModel {
             if displayStyle == .keycaps, pressedKeyCodes.isEmpty {
                 clearReleasedKeys()
             } else if displayStyle == .grouped {
-                groupClearTask?.cancel()
-                groupClearTask = nil
+                // 修饰键按下不追加到气泡，只作为后续普通按键的前缀
+                if isModifier {
+                    pressedKeyCodes.append(keyCode)
+                    return
+                }
             } else {
                 releaseTasks[keyCode]?.cancel()
                 releaseTasks[keyCode] = nil
@@ -289,34 +314,21 @@ final class KeyDisplayModel {
             let now = ProcessInfo.processInfo.systemUptime
             let previousRelease = releaseTimes.removeValue(forKey: keyCode)
             let previousCount = pressCounts[keyCode] ?? 0
-            let repeatWindow = displayStyle == .grouped ? groupDuration : releaseDuration
-            let isWithinRepeatWindow = previousRelease.map { now - $0 <= repeatWindow } == true
-            let isRepeat: Bool
+            let isWithinRepeatWindow = previousRelease.map { now - $0 <= releaseDuration } == true
+
             if displayStyle == .grouped {
-                isRepeat = displayedKeys.last?.keyCode == keyCode && isWithinRepeatWindow
-            } else {
-                isRepeat = (isModifier || previousCharacterKeyCode == keyCode) && isWithinRepeatWindow
+                pressedKeyCodes.append(keyCode)
+                appendGroupedKey(keyCode: keyCode, isModified: isModified)
+                return
             }
+
+            let isRepeat = (isModifier || previousCharacterKeyCode == keyCode) && isWithinRepeatWindow
             let pressCount = isRepeat ? previousCount + 1 : 1
             pressCounts[keyCode] = pressCount
             pressedKeyCodes.append(keyCode)
 
             let key = DisplayedKey(keyCode: keyCode, isModified: isModified, pressCount: pressCount)
-            if displayStyle == .grouped {
-                if !isModifier && !isRepeat {
-                    appendGroupedModifiers(isModified: isModified)
-                }
-                if isRepeat, let lastKey = displayedKeys.last {
-                    displayedKeys[displayedKeys.count - 1] = DisplayedKey(
-                        id: lastKey.id,
-                        keyCode: keyCode,
-                        isModified: isModified,
-                        pressCount: pressCount
-                    )
-                } else {
-                    displayedKeys.append(key)
-                }
-            } else if let index = displayedKeys.firstIndex(where: { $0.keyCode == keyCode }) {
+            if let index = displayedKeys.firstIndex(where: { $0.keyCode == keyCode }) {
                 displayedKeys[index] = DisplayedKey(
                     id: displayedKeys[index].id,
                     keyCode: keyCode,
@@ -336,11 +348,8 @@ final class KeyDisplayModel {
             }
             releaseTimes[keyCode] = ProcessInfo.processInfo.systemUptime
 
-            if displayStyle == .grouped {
-                if pressedKeyCodes.isEmpty {
-                    scheduleGroupClear()
-                }
-            } else {
+            // grouped 模式下每个 KeyGroup 独立过期，松开按键不清空现有气泡
+            if displayStyle != .grouped {
                 scheduleRelease(for: keyCode)
             }
         }
@@ -360,26 +369,80 @@ final class KeyDisplayModel {
         CGEvent.tapEnable(tap: eventTap, enable: true)
     }
 
+    /// 把按键追加到当前活跃气泡；若不存在或已满，则新建气泡。
+    private func appendGroupedKey(keyCode: UInt16, isModified: Bool) {
+        let activeModifiers = pressedKeyCodes.filter {
+            Self.groupedTextModifierKeyCodes.contains($0)
+        }
+        let maxWidth = KeyOverlayLayout.groupedMaxWidth(
+            ratioPercent: groupWidthRatioPercent,
+            fontSize: stageFontSize,
+            characterMode: characterMode,
+            fallbackFontFamily: stageFallbackFontFamily
+        )
+        // 预留安全边距：SwiftUI 实际渲染可能略宽于 NSFont 测量值，
+        // 用 92% 的阈值换泡，保证气泡渲染后不会贴边挤压。
+        let effectiveMaxWidth = maxWidth * 0.92
+
+        // 判断当前气泡是否还可用（存在且未超出宽度阈值）
+        var needsNewGroup = true
+        if let last = groups.last {
+            let widthAfterAppend = KeyOverlayLayout.groupWidth(
+                forKeys: last.keys + [DisplayedKey(keyCode: keyCode, isModified: isModified, pressCount: 1)],
+                characterMode: characterMode,
+                fontSize: stageFontSize,
+                fallbackFontFamily: stageFallbackFontFamily
+            )
+            if widthAfterAppend <= effectiveMaxWidth {
+                needsNewGroup = false
+            }
+        }
+
+        if needsNewGroup {
+            var initialKeys: [DisplayedKey] = []
+            for modifierKeyCode in activeModifiers {
+                initialKeys.append(
+                    DisplayedKey(keyCode: modifierKeyCode, isModified: isModified, pressCount: 1)
+                )
+            }
+            let group = KeyGroup(keys: initialKeys)
+            groups.append(group)
+            scheduleGroupExpiration(for: group.id)
+        } else if groups[groups.count - 1].keys.isEmpty {
+            // 空气泡首次收到按键时，补上当前修饰键前缀
+            for modifierKeyCode in activeModifiers {
+                groups[groups.count - 1].keys.append(
+                    DisplayedKey(keyCode: modifierKeyCode, isModified: isModified, pressCount: 1)
+                )
+            }
+        }
+
+        // 追加到当前活跃气泡
+        guard var current = groups.last else { return }
+        if let lastKey = current.keys.last,
+           lastKey.keyCode == keyCode,
+           (characterMode != .modified || lastKey.isModified == isModified) {
+            current.keys[current.keys.count - 1] = DisplayedKey(
+                id: lastKey.id,
+                keyCode: keyCode,
+                isModified: isModified,
+                pressCount: lastKey.pressCount + 1
+            )
+        } else {
+            current.keys.append(
+                DisplayedKey(keyCode: keyCode, isModified: isModified, pressCount: 1)
+            )
+        }
+        groups[groups.count - 1] = current
+        // 只要气泡还在接收按键，就重置它的存活计时：
+        // 活跃气泡不会中途消失，停止输入 groupDuration 秒后才淡出。
+        scheduleGroupExpiration(for: current.id)
+    }
+
     private func clearReleasedKeys() {
         releaseTasks.values.forEach { $0.cancel() }
         releaseTasks.removeAll()
         displayedKeys.removeAll()
-    }
-
-    private func appendGroupedModifiers(isModified: Bool) {
-        let activeModifiers = pressedKeyCodes.filter {
-            Self.groupedTextModifierKeyCodes.contains($0)
-        }
-        guard !activeModifiers.isEmpty else { return }
-
-        let currentModifierSuffix = displayedKeys.suffix(activeModifiers.count).map(\.keyCode)
-        guard currentModifierSuffix != activeModifiers else { return }
-
-        for keyCode in activeModifiers {
-            displayedKeys.append(
-                DisplayedKey(keyCode: keyCode, isModified: isModified, pressCount: 1)
-            )
-        }
     }
 
     private func appendStageModifiers(isModified: Bool) {
@@ -485,21 +548,18 @@ final class KeyDisplayModel {
         }
     }
 
-    private func scheduleGroupClear() {
-        groupClearTask?.cancel()
+    private func scheduleGroupExpiration(for groupId: UUID) {
+        groupExpirationTasks[groupId]?.cancel()
         let delay = UInt64(groupDuration * 1_000_000_000)
-        groupClearTask = Task { @MainActor [weak self] in
+        groupExpirationTasks[groupId] = Task { @MainActor [weak self] in
             do {
                 try await Task.sleep(nanoseconds: delay)
             } catch {
                 return
             }
-            guard let self, !Task.isCancelled, self.pressedKeyCodes.isEmpty else { return }
-            self.displayedKeys.removeAll()
-            self.groupClearTask = nil
-            self.pressCounts.removeAll()
-            self.releaseTimes.removeAll()
-            self.lastCharacterKeyCode = nil
+            guard let self, !Task.isCancelled else { return }
+            self.groups.removeAll { $0.id == groupId }
+            self.groupExpirationTasks[groupId] = nil
         }
     }
 

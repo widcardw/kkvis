@@ -2,39 +2,57 @@
 import SwiftUI
 
 struct GroupedOverlayView: View {
-    let keys: [DisplayedKey]
+    let groups: [KeyGroup]
     let configuration: KeyOverlayConfiguration
-    let maximumWidth: CGFloat
 
     var body: some View {
-        let rows = KeyOverlayLayout.groupedRows(
-            for: keys,
-            configuration: configuration,
-            maximumWidth: maximumWidth
-        )
-        let size = KeyOverlayLayout.size(for: keys, configuration: configuration)
-
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                HStack(spacing: 0) {
-                    ForEach(Array(row.enumerated()), id: \.element.id) { index, key in
-                        groupedKey(key)
-                            .padding(
-                                .leading,
-                                index == 0
-                                    ? 0
-                                    : KeyOverlayLayout.spacing(
-                                        between: row[index - 1],
-                                        and: key
-                                    )
-                            )
-                    }
-                }
+        // 新气泡在下方，旧气泡被往上推（日志滚屏）；过期气泡淡出。
+        // 各气泡按"显示位置"配置的水平对齐方式对齐，而不是一律左对齐。
+        VStack(alignment: configuration.position.horizontalAlignment, spacing: 8) {
+            ForEach(groups) { group in
+                GroupedBubble(keys: group.keys, configuration: configuration)
+                    // 只在插入时从下方淡入；消失时原地淡出（不做 .move，避免瞬移到顶部）。
+                    // 旧气泡上浮由 VStack 布局变化自然产生。
+                    .transition(.opacity)
             }
         }
+        // 气泡在固定高度的面板内始终底部对齐：新气泡从底部插入，
+        // 旧气泡向上堆叠；旧气泡到期原地淡出，剩余气泡位置不动。
+        .frame(
+            maxWidth: .infinity,
+            maxHeight: .infinity,
+            alignment: Alignment(horizontal: configuration.position.horizontalAlignment, vertical: .bottom)
+        )
+        .animation(.easeInOut(duration: 0.28), value: groups.map(\.id))
+        .animation(.easeInOut(duration: 0.15), value: groups.map { $0.keys.count })
+    }
+
+}
+
+private struct GroupedBubble: View {
+    let keys: [DisplayedKey]
+    let configuration: KeyOverlayConfiguration
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Array(keys.enumerated()), id: \.element.id) { index, key in
+                groupedKey(key)
+                    .fixedSize()
+                    .padding(
+                        .leading,
+                        index == 0
+                            ? 0
+                            : KeyOverlayLayout.groupedSpacing(
+                                between: keys[index - 1],
+                                and: key,
+                                fontSize: configuration.fontSize
+                            )
+                    )
+            }
+        }
+        .fixedSize(horizontal: true, vertical: false)
         .padding(.horizontal, configuration.keyPadding + 10)
         .padding(.vertical, configuration.keyPadding + 6)
-        .frame(width: size.width, height: size.height, alignment: .leading)
         .background(
             .black.opacity(0.76),
             in: RoundedRectangle(cornerRadius: 16, style: .circular)

@@ -35,6 +35,7 @@ struct ContentView: View {
     @AppStorage("overlay.edgeMargin") private var edgeMargin = 36.0
     @AppStorage("overlay.releaseDuration") private var releaseDuration = 0.5
     @AppStorage("overlay.groupDuration") private var groupDuration = 1.5
+    @AppStorage("overlay.groupWidthRatioPercent") private var groupWidthRatioPercent = 40.0
     @AppStorage("overlay.stageDuration") private var stageDuration = 2.0
     @AppStorage("overlay.stageMaxCharacters") private var stageMaxCharacters = 12.0
     @AppStorage("overlay.stageWidth") private var stageWidth = Double(KeyOverlayLayout.defaultStageWidth)
@@ -56,7 +57,7 @@ struct ContentView: View {
     }
 
 #if os(macOS)
-    private var overlayConfiguration: KeyOverlayConfiguration {
+    var overlayConfiguration: KeyOverlayConfiguration {
         KeyOverlayConfiguration(
             position: OverlayPosition(rawValue: positionRawValue) ?? .bottomCenter,
             fontSize: keyFontSize,
@@ -65,6 +66,7 @@ struct ContentView: View {
             edgeMargin: edgeMargin,
             releaseDuration: releaseDuration,
             groupDuration: groupDuration,
+            groupWidthRatioPercent: groupWidthRatioPercent,
             stageDuration: stageDuration,
             stageMaxCharacters: Int(stageMaxCharacters),
             stageWidth: CGFloat(stageWidth),
@@ -75,7 +77,7 @@ struct ContentView: View {
         )
     }
 
-    private var fallbackFontFamilies: [String] {
+    var fallbackFontFamilies: [String] {
         var families = KeyOverlayFont.fallbackFamilies
         if !families.contains(fallbackFontFamily) {
             families.append(fallbackFontFamily)
@@ -83,467 +85,462 @@ struct ContentView: View {
         return families
     }
 
-    private var interfaceLanguage: InterfaceLanguage {
+    fileprivate var interfaceLanguage: InterfaceLanguage {
         InterfaceLanguage(rawValue: interfaceLanguageRawValue) ?? .system
     }
 
-    private var settingsView: some View {
+    var settingsView: some View {
+        settingsContent
+            .frame(minWidth: 620, idealWidth: 680, minHeight: 640, idealHeight: 820)
+            .background(Color(nsColor: .windowBackgroundColor))
+            .preferredColorScheme(.dark)
+            .environment(\.locale, interfaceLanguage.locale)
+            .modifier(SettingsLifecycleModifier(view: self))
+    }
+
+    var settingsContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 header
-
-                HStack(spacing: 12) {
-                    Text("界面语言")
-                        .font(.subheadline)
-                        .frame(width: 104, alignment: .leading)
-                    Picker("界面语言", selection: $interfaceLanguageRawValue) {
-                        ForEach(InterfaceLanguage.allCases) { language in
-                            Text(language.title).tag(language.rawValue)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    Spacer(minLength: 0)
-                }
-                .padding(16)
-                .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
-
-                HStack(spacing: 14) {
-                    Image(systemName: model.isMonitoring ? "record.circle.fill" : "record.circle")
-                        .font(.system(size: 20, weight: .medium))
-                        .foregroundStyle(model.isMonitoring ? Color.green : Color.secondary)
-                        .frame(width: 46, height: 46)
-                        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(model.isMonitoring ? "按键显示已开启" : "按键显示已关闭")
-                            .font(.headline)
-                        Text(model.isMonitoring ? "按下的按键会显示在桌面上" : "开启后即可在桌面上查看按键演示")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Spacer()
-
-                    Button {
-                        if model.isMonitoring {
-                            model.stopMonitoring()
-                        } else {
-                            model.startMonitoring()
-                        }
-                    } label: {
-                        Text(model.isMonitoring ? "停止显示" : "开始显示")
-                            .frame(minWidth: 92)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(model.isMonitoring ? .white.opacity(0.14) : .accentColor)
-                }
-                .padding(18)
-                .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 18))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 18)
-                        .strokeBorder(.white.opacity(0.08), lineWidth: 1)
-                }
-
-                VStack(alignment: .leading, spacing: 14) {
-                    sectionHeading("显示模式", subtitle: "选择独立键帽、按时间分组或 Stage")
-
-                    Picker("显示模式", selection: $displayStyleRawValue) {
-                        ForEach(KeyDisplayStyle.allCases) { style in
-                            Text(style.title).tag(style.rawValue)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-
-                    HStack(spacing: 16) {
-                        Group {
-                            if displayStyleRawValue == KeyDisplayStyle.stage.rawValue {
-                                VStack(spacing: 5) {
-                                    Text("A  B")
-                                        .font(.system(size: 14, weight: .semibold))
-                                        .foregroundStyle(.white)
-                                    Text("⌃   ⌘   ⇧   ⌥")
-                                        .font(.system(size: 12, weight: .medium))
-                                        .foregroundStyle(.white.opacity(0.7))
-                                }
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 12))
-                            } else if displayStyleRawValue == KeyDisplayStyle.grouped.rawValue {
-                                Text("⌘ A B C×2")
-                                    .font(.system(size: 15, weight: .semibold, design: .rounded))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 15)
-                                    .padding(.vertical, 11)
-                                    .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 13))
-                            } else {
-                                HStack(spacing: 8) {
-                                    previewKey("A")
-                                    previewKey("⌘")
-                                    previewKey("␣")
-                                }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 12)
-                                .background(.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 14))
-                            }
-                        }
-                        .frame(width: 190, height: 80)
-
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(KeyDisplayStyle(rawValue: displayStyleRawValue)?.title ?? "独立键帽")
-                            .font(.headline)
-                            Text(
-                                displayStyleRawValue == KeyDisplayStyle.stage.rawValue
-                                    ? "Stage 常驻显示修饰键和最近按键"
-                                    : displayStyleRawValue == KeyDisplayStyle.grouped.rawValue
-                                        ? "间隔内的按键收集到同一矩形"
-                                        : "每个按键单独显示"
-                            )
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            Label("已选择", systemImage: "checkmark.circle.fill")
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.tint)
-                                .padding(.top, 3)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .padding(14)
-                    .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 16)
-                            .strokeBorder(Color.accentColor.opacity(0.6), lineWidth: 1)
-                    }
-                }
-
-                VStack(alignment: .leading, spacing: 14) {
-                    sectionHeading("字体与键帽外观", subtitle: "所选字体优先显示，缺字时回退到 system-ui")
-
-                    HStack(spacing: 12) {
-                        Text("首选字体")
-                            .font(.subheadline)
-                            .frame(width: 104, alignment: .leading)
-                        Picker("首选字体", selection: $fallbackFontFamily) {
-                            ForEach(fallbackFontFamilies, id: \.self) { family in
-                                Text(family).tag(family)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        Spacer(minLength: 0)
-                    }
-
-                    VStack(spacing: 16) {
-                        settingSlider(
-                            "字体大小",
-                            value: $keyFontSize,
-                            range: 12...36,
-                            valueLabel: "\(Int(keyFontSize)) pt"
-                        )
-
-                        if displayStyleRawValue != KeyDisplayStyle.stage.rawValue {
-                            settingSlider(
-                                "内边距",
-                                value: $keyPadding,
-                                range: 0...18,
-                                valueLabel: "\(Int(keyPadding)) pt"
-                            )
-                        }
-
-                        if displayStyleRawValue == KeyDisplayStyle.keycaps.rawValue {
-                            settingSlider(
-                                "键帽间距",
-                                value: $keycapSpacing,
-                                range: 0...24,
-                                valueLabel: "\(Int(keycapSpacing)) pt"
-                            )
-                        }
-                    }
-                    .padding(16)
-                    .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
-                }
-
+                languageSection
+                statusSection
+                displayStyleSection
+                appearanceSection
                 if displayStyleRawValue == KeyDisplayStyle.grouped.rawValue {
-                    VStack(alignment: .leading, spacing: 12) {
-                        sectionHeading("分组间隔", subtitle: "连续输入会合并显示，停止输入后自动清空")
-                        settingSlider(
-                            "分组持续",
-                            value: $groupDuration,
-                            range: 0.5...5,
-                            valueLabel: String(
-                                format: String(localized: "%.1f 秒", locale: interfaceLanguage.locale),
-                                locale: interfaceLanguage.locale,
-                                groupDuration
-                            ),
-                            step: 0.1
-                        )
-                        .padding(16)
-                        .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
-                    }
+                    groupedSettingsSection
                 }
-
                 if displayStyleRawValue == KeyDisplayStyle.stage.rawValue {
-                    VStack(alignment: .leading, spacing: 14) {
-                        sectionHeading("Stage 设置", subtitle: "停止输入一段时间后，Stage 中的字符会一起清空")
-                        settingSlider(
-                            "无输入后清空",
-                            value: $stageDuration,
-                            range: 0.5...5,
-                            valueLabel: String(
-                                format: String(localized: "%.1f 秒", locale: interfaceLanguage.locale),
-                                locale: interfaceLanguage.locale,
-                                stageDuration
-                            ),
-                            step: 0.1
-                        )
-                        HStack(spacing: 12) {
-                            Text("最多显示字符")
-                                .font(.subheadline)
-                                .frame(width: 104, alignment: .leading)
-                            TextField("", text: $stageMaxCharactersText)
-                                .textFieldStyle(.roundedBorder)
-                                .multilineTextAlignment(.trailing)
-                                .frame(width: 72)
-                                .accessibilityLabel("最多显示字符")
-                                .onChange(of: stageMaxCharactersText) { _, value in
-                                    let digits = String(value.filter { $0.isASCII && $0.isNumber }.prefix(3))
-                                    if digits != value {
-                                        stageMaxCharactersText = digits
-                                        return
-                                    }
-                                    if let count = Int(digits), count > 0 {
-                                        stageMaxCharacters = Double(min(count, 100))
-                                    }
-                                }
-                                .onSubmit {
-                                    stageMaxCharactersText = String(Int(stageMaxCharacters))
-                                }
-                            Text("个")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Spacer(minLength: 0)
-                        }
-                        settingSlider(
-                            "Stage 宽度",
-                            value: $stageWidth,
-                            range: Double(KeyOverlayLayout.minimumStageWidth)...Double(KeyOverlayLayout.maximumStageWidth),
-                            valueLabel: "\(Int(stageWidth)) pt",
-                            step: 10
-                        )
-                        HStack(spacing: 12) {
-                            Text("空闲时隐藏")
-                                .font(.subheadline)
-                                .frame(width: 104, alignment: .leading)
-                            Picker("空闲时隐藏", selection: $stageIdleHideDuration) {
-                                Text("永不隐藏").tag(0.0)
-                                Text("30 秒").tag(30.0)
-                                Text("60 秒").tag(60.0)
-                                Text("120 秒").tag(120.0)
-                            }
-                            .pickerStyle(.menu)
-                            Spacer(minLength: 0)
-                        }
-                    }
-                    .padding(16)
-                    .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
+                    stageSettingsSection
                 }
-
-                VStack(alignment: .leading, spacing: 12) {
-                    sectionHeading("字符大小写", subtitle: "选择字母和符号的显示方式")
-
-                    Picker("字符显示", selection: $characterModeRawValue) {
-                        ForEach(KeyCharacterMode.allCases) { mode in
-                            Text(mode.title).tag(mode.rawValue)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                }
-                .padding(16)
-                .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
-
+                characterModeSection
                 if displayStyleRawValue == KeyDisplayStyle.keycaps.rawValue {
-                    VStack(alignment: .leading, spacing: 14) {
-                        sectionHeading("按键停留", subtitle: "松开后保留；快速输入时自动替换为最新按键")
-
-                        settingSlider(
-                            "松开后显示",
-                            value: $releaseDuration,
-                            range: 0...2,
-                            valueLabel: String(
-                                format: String(localized: "%.1f 秒", locale: interfaceLanguage.locale),
-                                locale: interfaceLanguage.locale,
-                                releaseDuration
-                            ),
-                            step: 0.1
-                        )
-                        .padding(16)
-                        .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
-                    }
+                    keycapsSettingsSection
                 }
-
-                VStack(alignment: .leading, spacing: 14) {
-                    sectionHeading("显示位置", subtitle: "选择相对主屏幕可用区域的位置")
-
-                    HStack(spacing: 18) {
-                        LazyVGrid(
-                            columns: Array(repeating: GridItem(.fixed(34), spacing: 5), count: 3),
-                            spacing: 5
-                        ) {
-                            ForEach(OverlayPosition.allCases) { position in
-                                let isSelected = position.rawValue == positionRawValue
-                                Button {
-                                    positionRawValue = position.rawValue
-                                } label: {
-                                    Image(systemName: position.symbol)
-                                        .font(.system(size: 13, weight: .semibold))
-                                        .foregroundStyle(isSelected ? .white : .secondary)
-                                        .frame(width: 34, height: 34)
-                                        .background(
-                                            isSelected ? Color.accentColor : .white.opacity(0.06),
-                                            in: RoundedRectangle(cornerRadius: 8)
-                                        )
-                                }
-                                .buttonStyle(.plain)
-                                .help(position.title)
-                                .accessibilityLabel(position.title)
-                            }
-                        }
-
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(OverlayPosition(rawValue: positionRawValue)?.title ?? "下方居中")
-                                .font(.subheadline.weight(.semibold))
-                            Text("按键浮层会固定在所选位置")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .padding(14)
-                    .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        settingSlider(
-                            "距屏幕边缘",
-                            value: $edgeMargin,
-                            range: 0...160,
-                            valueLabel: "\(Int(edgeMargin)) pt"
-                        )
-                        Text("边距仅对靠边的位置生效")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(16)
-                    .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
-                }
-
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "hand.raised")
-                        .foregroundStyle(.secondary)
-                    Text("仅在你开启时实时监听按键，不读取或保存输入内容。首次使用需要在系统设置中允许“输入监控”。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.top, 4)
+                positionSection
+                disclaimerSection
             }
             .padding(26)
         }
-        .frame(minWidth: 620, idealWidth: 680, minHeight: 640, idealHeight: 820)
-        .background(Color(nsColor: .windowBackgroundColor))
-        .preferredColorScheme(.dark)
-        .environment(\.locale, interfaceLanguage.locale)
-        .onAppear {
-            if stageMaxCharacters == 30 {
-                stageMaxCharacters = 100
+    }
+
+    func pushOverlayUpdate() {
+        overlayController.scheduleUpdate(
+            keys: model.displayedKeys,
+            groups: model.groups,
+            pressedKeyCodes: model.pressedKeyCodes,
+            stageHasFilled: model.stageHasFilled,
+            stageIsHidden: model.stageIsHidden,
+            configuration: overlayConfiguration
+        )
+    }
+
+    func syncModelWithConfiguration() {
+        model.setReleaseDuration(overlayConfiguration.releaseDuration)
+        model.setGroupDuration(overlayConfiguration.groupDuration)
+        model.setGroupWidthRatioPercent(overlayConfiguration.groupWidthRatioPercent)
+        model.setStageDuration(overlayConfiguration.stageDuration)
+        model.setStageIdleHideDuration(overlayConfiguration.stageIdleHideDuration)
+        model.setStageMaxCharacters(overlayConfiguration.stageMaxCharacters)
+        model.setStageWidth(overlayConfiguration.stageWidth)
+        model.setCharacterMode(overlayConfiguration.characterMode)
+        model.setStageFont(
+            size: overlayConfiguration.fontSize,
+            fallbackFontFamily: overlayConfiguration.fallbackFontFamily
+        )
+        model.setDisplayStyle(overlayConfiguration.displayStyle)
+    }
+
+    func prepareStageCharacterLimit() {
+        if stageMaxCharacters == 30 {
+            stageMaxCharacters = 100
+        }
+        let stageLimit = min(max(Int(stageMaxCharacters), 1), 100)
+        stageMaxCharacters = Double(stageLimit)
+        stageMaxCharactersText = String(stageLimit)
+    }
+
+    // MARK: - Sections
+
+    var languageSection: some View {
+        HStack(spacing: 12) {
+            Text("界面语言")
+                .font(.subheadline)
+                .frame(width: 104, alignment: .leading)
+            Picker("界面语言", selection: $interfaceLanguageRawValue) {
+                ForEach(InterfaceLanguage.allCases) { language in
+                    Text(language.title).tag(language.rawValue)
+                }
             }
-            let stageLimit = min(max(Int(stageMaxCharacters), 1), 100)
-            stageMaxCharacters = Double(stageLimit)
-            stageMaxCharactersText = String(stageLimit)
-            model.setReleaseDuration(overlayConfiguration.releaseDuration)
-            model.setGroupDuration(overlayConfiguration.groupDuration)
-            model.setStageDuration(overlayConfiguration.stageDuration)
-            model.setStageIdleHideDuration(overlayConfiguration.stageIdleHideDuration)
-            model.setStageMaxCharacters(overlayConfiguration.stageMaxCharacters)
-            model.setStageWidth(overlayConfiguration.stageWidth)
-            model.setCharacterMode(overlayConfiguration.characterMode)
-            model.setStageFont(
-                size: overlayConfiguration.fontSize,
-                fallbackFontFamily: overlayConfiguration.fallbackFontFamily
-            )
-            model.setDisplayStyle(overlayConfiguration.displayStyle)
-            overlayController.update(
-                keys: model.displayedKeys,
-                pressedKeyCodes: model.pressedKeyCodes,
-                stageHasFilled: model.stageHasFilled,
-                stageIsHidden: model.stageIsHidden,
-                configuration: overlayConfiguration
-            )
+            .pickerStyle(.menu)
+            Spacer(minLength: 0)
         }
-        .onChange(of: model.displayedKeys) { _, keyCodes in
-            overlayController.scheduleUpdate(
-                keys: keyCodes,
-                pressedKeyCodes: model.pressedKeyCodes,
-                stageHasFilled: model.stageHasFilled,
-                stageIsHidden: model.stageIsHidden,
-                configuration: overlayConfiguration
-            )
-        }
-        .onChange(of: model.pressedKeyCodes) { _, pressedKeyCodes in
-            overlayController.scheduleUpdate(
-                keys: model.displayedKeys,
-                pressedKeyCodes: pressedKeyCodes,
-                stageHasFilled: model.stageHasFilled,
-                stageIsHidden: model.stageIsHidden,
-                configuration: overlayConfiguration
-            )
-        }
-        .onChange(of: model.stageIsHidden) { _, stageIsHidden in
-            overlayController.scheduleUpdate(
-                keys: model.displayedKeys,
-                pressedKeyCodes: model.pressedKeyCodes,
-                stageHasFilled: model.stageHasFilled,
-                stageIsHidden: stageIsHidden,
-                configuration: overlayConfiguration
-            )
-        }
-        .onChange(of: model.stageHasFilled) { _, stageHasFilled in
-            overlayController.scheduleUpdate(
-                keys: model.displayedKeys,
-                pressedKeyCodes: model.pressedKeyCodes,
-                stageHasFilled: stageHasFilled,
-                stageIsHidden: model.stageIsHidden,
-                configuration: overlayConfiguration
-            )
-        }
-        .onChange(of: overlayConfiguration) { _, configuration in
-            model.setReleaseDuration(configuration.releaseDuration)
-            model.setGroupDuration(configuration.groupDuration)
-            model.setStageDuration(configuration.stageDuration)
-            model.setStageIdleHideDuration(configuration.stageIdleHideDuration)
-            model.setStageMaxCharacters(configuration.stageMaxCharacters)
-            model.setStageWidth(configuration.stageWidth)
-            model.setCharacterMode(configuration.characterMode)
-            model.setStageFont(
-                size: configuration.fontSize,
-                fallbackFontFamily: configuration.fallbackFontFamily
-            )
-            model.setDisplayStyle(configuration.displayStyle)
-            overlayController.scheduleUpdate(
-                keys: model.displayedKeys,
-                pressedKeyCodes: model.pressedKeyCodes,
-                stageHasFilled: model.stageHasFilled,
-                stageIsHidden: model.stageIsHidden,
-                configuration: configuration
-            )
-        }
-        .alert("需要“输入监控”权限", isPresented: $model.showPermissionAlert) {
-            Button("打开系统设置") {
-                model.openInputMonitoringSettings()
+        .padding(16)
+        .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    var statusSection: some View {
+        HStack(spacing: 14) {
+            Image(systemName: model.isMonitoring ? "record.circle.fill" : "record.circle")
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(model.isMonitoring ? Color.green : Color.secondary)
+                .frame(width: 46, height: 46)
+                .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(model.isMonitoring ? "按键显示已开启" : "按键显示已关闭")
+                    .font(.headline)
+                Text(model.isMonitoring ? "按下的按键会显示在桌面上" : "开启后即可在桌面上查看按键演示")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("允许 kkvis 在系统设置的“隐私与安全性 → 输入监控”中访问按键事件，然后返回并重新开启显示。")
+
+            Spacer()
+
+            Button {
+                if model.isMonitoring {
+                    model.stopMonitoring()
+                } else {
+                    model.startMonitoring()
+                }
+            } label: {
+                Text(model.isMonitoring ? "停止显示" : "开始显示")
+                    .frame(minWidth: 92)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(model.isMonitoring ? .white.opacity(0.14) : .accentColor)
+        }
+        .padding(18)
+        .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 18))
+        .overlay {
+            RoundedRectangle(cornerRadius: 18)
+                .strokeBorder(.white.opacity(0.08), lineWidth: 1)
         }
     }
 
-    private var header: some View {
+    var displayStyleSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            sectionHeading("显示模式", subtitle: "选择独立键帽、按时间分组或 Stage")
+
+            Picker("显示模式", selection: $displayStyleRawValue) {
+                ForEach(KeyDisplayStyle.allCases) { style in
+                    Text(style.title).tag(style.rawValue)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            HStack(spacing: 16) {
+                Group {
+                    if displayStyleRawValue == KeyDisplayStyle.stage.rawValue {
+                        VStack(spacing: 5) {
+                            Text("A  B")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(.white)
+                            Text("⌃   ⌘   ⇧   ⌥")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.7))
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 12))
+                    } else if displayStyleRawValue == KeyDisplayStyle.grouped.rawValue {
+                        Text("⌘ A B C×2")
+                            .font(.system(size: 15, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 15)
+                            .padding(.vertical, 11)
+                            .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 13))
+                    } else {
+                        HStack(spacing: 8) {
+                            previewKey("A")
+                            previewKey("⌘")
+                            previewKey("␣")
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 12)
+                        .background(.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 14))
+                    }
+                }
+                .frame(width: 190, height: 80)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(KeyDisplayStyle(rawValue: displayStyleRawValue)?.title ?? "独立键帽")
+                    .font(.headline)
+                    Text(
+                        displayStyleRawValue == KeyDisplayStyle.stage.rawValue
+                            ? "Stage 常驻显示修饰键和最近按键"
+                            : displayStyleRawValue == KeyDisplayStyle.grouped.rawValue
+                                ? "间隔内的按键收集到同一矩形"
+                                : "每个按键单独显示"
+                    )
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    Label("已选择", systemImage: "checkmark.circle.fill")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.tint)
+                        .padding(.top, 3)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(14)
+            .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16)
+                    .strokeBorder(Color.accentColor.opacity(0.6), lineWidth: 1)
+            }
+        }
+    }
+
+    var appearanceSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            sectionHeading("字体与键帽外观", subtitle: "所选字体优先显示，缺字时回退到 system-ui")
+
+            HStack(spacing: 12) {
+                Text("首选字体")
+                    .font(.subheadline)
+                    .frame(width: 104, alignment: .leading)
+                Picker("首选字体", selection: $fallbackFontFamily) {
+                    ForEach(fallbackFontFamilies, id: \.self) { family in
+                        Text(family).tag(family)
+                    }
+                }
+                .pickerStyle(.menu)
+                Spacer(minLength: 0)
+            }
+
+            VStack(spacing: 16) {
+                settingSlider(
+                    "字体大小",
+                    value: $keyFontSize,
+                    range: 12...36,
+                    valueLabel: "\(Int(keyFontSize)) pt"
+                )
+
+                if displayStyleRawValue != KeyDisplayStyle.stage.rawValue {
+                    settingSlider(
+                        "内边距",
+                        value: $keyPadding,
+                        range: 0...18,
+                        valueLabel: "\(Int(keyPadding)) pt"
+                    )
+                }
+
+                if displayStyleRawValue == KeyDisplayStyle.keycaps.rawValue {
+                    settingSlider(
+                        "键帽间距",
+                        value: $keycapSpacing,
+                        range: 0...24,
+                        valueLabel: "\(Int(keycapSpacing)) pt"
+                    )
+                }
+            }
+            .padding(16)
+            .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
+        }
+    }
+
+    var groupedSettingsSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            sectionHeading("分组气泡", subtitle: "按键累积成一整行，超出宽度后新气泡从下方出现，旧气泡上浮；停止输入后停留一段时间再淡出")
+            settingSlider(
+                "停留时长",
+                value: $groupDuration,
+                range: 0.5...10,
+                valueLabel: String(
+                    format: String(localized: "%.1f 秒", locale: interfaceLanguage.locale),
+                    locale: interfaceLanguage.locale,
+                    groupDuration
+                ),
+                step: 0.1
+            )
+            Text("停止输入后，气泡保留多久再淡出（持续输入会不断续期）")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            settingSlider(
+                "最大宽度",
+                value: $groupWidthRatioPercent,
+                range: 20...100,
+                valueLabel: "\(Int(groupWidthRatioPercent))%"
+            )
+            Text("气泡达到屏幕可用宽度的百分比后换新气泡")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(16)
+        .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    var stageSettingsSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            sectionHeading("Stage 设置", subtitle: "停止输入一段时间后，Stage 中的字符会一起清空")
+            settingSlider(
+                "无输入后清空",
+                value: $stageDuration,
+                range: 0.5...5,
+                valueLabel: String(
+                    format: String(localized: "%.1f 秒", locale: interfaceLanguage.locale),
+                    locale: interfaceLanguage.locale,
+                    stageDuration
+                ),
+                step: 0.1
+            )
+            HStack(spacing: 12) {
+                Text("最多显示字符")
+                    .font(.subheadline)
+                    .frame(width: 104, alignment: .leading)
+                TextField("", text: $stageMaxCharactersText)
+                    .textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 72)
+                    .accessibilityLabel("最多显示字符")
+                    .onChange(of: stageMaxCharactersText) { _, value in
+                        let digits = String(value.filter { $0.isASCII && $0.isNumber }.prefix(3))
+                        if digits != value {
+                            stageMaxCharactersText = digits
+                            return
+                        }
+                        if let count = Int(digits), count > 0 {
+                            stageMaxCharacters = Double(min(count, 100))
+                        }
+                    }
+                    .onSubmit {
+                        stageMaxCharactersText = String(Int(stageMaxCharacters))
+                    }
+                Text("个")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            }
+            settingSlider(
+                "Stage 宽度",
+                value: $stageWidth,
+                range: Double(KeyOverlayLayout.minimumStageWidth)...Double(KeyOverlayLayout.maximumStageWidth),
+                valueLabel: "\(Int(stageWidth)) pt",
+                step: 10
+            )
+            HStack(spacing: 12) {
+                Text("空闲时隐藏")
+                    .font(.subheadline)
+                    .frame(width: 104, alignment: .leading)
+                Picker("空闲时隐藏", selection: $stageIdleHideDuration) {
+                    Text("永不隐藏").tag(0.0)
+                    Text("30 秒").tag(30.0)
+                    Text("60 秒").tag(60.0)
+                    Text("120 秒").tag(120.0)
+                }
+                .pickerStyle(.menu)
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(16)
+        .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    var characterModeSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionHeading("字符大小写", subtitle: "选择字母和符号的显示方式")
+
+            Picker("字符显示", selection: $characterModeRawValue) {
+                ForEach(KeyCharacterMode.allCases) { mode in
+                    Text(mode.title).tag(mode.rawValue)
+                }
+            }
+            .pickerStyle(.segmented)
+        }
+        .padding(16)
+        .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    var keycapsSettingsSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            sectionHeading("按键停留", subtitle: "松开后保留；快速输入时自动替换为最新按键")
+
+            settingSlider(
+                "松开后显示",
+                value: $releaseDuration,
+                range: 0...2,
+                valueLabel: String(
+                    format: String(localized: "%.1f 秒", locale: interfaceLanguage.locale),
+                    locale: interfaceLanguage.locale,
+                    releaseDuration
+                ),
+                step: 0.1
+            )
+            .padding(16)
+            .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
+        }
+    }
+
+    var positionSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            sectionHeading("显示位置", subtitle: "选择相对主屏幕可用区域的位置")
+
+            HStack(spacing: 18) {
+                LazyVGrid(
+                    columns: Array(repeating: GridItem(.fixed(34), spacing: 5), count: 3),
+                    spacing: 5
+                ) {
+                    ForEach(OverlayPosition.allCases) { position in
+                        let isSelected = position.rawValue == positionRawValue
+                        Button {
+                            positionRawValue = position.rawValue
+                        } label: {
+                            Image(systemName: position.symbol)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(isSelected ? .white : .secondary)
+                                .frame(width: 34, height: 34)
+                                .background(
+                                    isSelected ? Color.accentColor : .white.opacity(0.06),
+                                    in: RoundedRectangle(cornerRadius: 8)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .help(position.title)
+                        .accessibilityLabel(position.title)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(OverlayPosition(rawValue: positionRawValue)?.title ?? "下方居中")
+                        .font(.subheadline.weight(.semibold))
+                    Text("按键浮层会固定在所选位置")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(14)
+            .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
+
+            VStack(alignment: .leading, spacing: 8) {
+                settingSlider(
+                    "距屏幕边缘",
+                    value: $edgeMargin,
+                    range: 0...160,
+                    valueLabel: "\(Int(edgeMargin)) pt"
+                )
+                Text("边距仅对靠边的位置生效")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(16)
+            .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
+        }
+    }
+
+    var disclaimerSection: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "hand.raised")
+                .foregroundStyle(.secondary)
+            Text("仅在你开启时实时监听按键，不读取或保存输入内容。首次使用需要在系统设置中允许“输入监控”。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.top, 4)
+    }
+
+    // MARK: - Helpers
+
+    var header: some View {
         HStack(spacing: 14) {
             Image(systemName: "keyboard")
                 .font(.system(size: 24, weight: .semibold))
@@ -568,7 +565,7 @@ struct ContentView: View {
         }
     }
 
-    private func sectionHeading(_ title: LocalizedStringKey, subtitle: LocalizedStringKey) -> some View {
+    func sectionHeading(_ title: LocalizedStringKey, subtitle: LocalizedStringKey) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
                 .font(.headline)
@@ -578,7 +575,7 @@ struct ContentView: View {
         }
     }
 
-    private func settingSlider(
+    func settingSlider(
         _ title: LocalizedStringKey,
         value: Binding<Double>,
         range: ClosedRange<Double>,
@@ -597,7 +594,7 @@ struct ContentView: View {
         }
     }
 
-    private func previewKey(_ title: String) -> some View {
+    func previewKey(_ title: String) -> some View {
         Text(title)
             .font(.system(size: 13, weight: .semibold, design: .rounded))
             .foregroundStyle(.white)
@@ -610,3 +607,61 @@ struct ContentView: View {
     }
 #endif
 }
+
+#if os(macOS)
+/// 将 settingsView 的生命周期回调拆分出来，避免庞大表达式导致编译器类型推断超时。
+private struct SettingsLifecycleModifier: ViewModifier {
+    let view: ContentView
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear(perform: handleAppear)
+            .onChange(of: view.model.displayedKeys) { _, _ in view.pushOverlayUpdate() }
+            .onChange(of: view.model.groups) { _, _ in view.pushOverlayUpdate() }
+            .onChange(of: view.model.pressedKeyCodes) { _, _ in view.pushOverlayUpdate() }
+            .onChange(of: view.model.stageIsHidden) { _, _ in view.pushOverlayUpdate() }
+            .onChange(of: view.model.stageHasFilled) { _, _ in view.pushOverlayUpdate() }
+            .onChange(of: view.overlayConfiguration) { _, _ in handleConfigurationChange() }
+            .modifier(PermissionAlertModifier(model: view.model))
+    }
+
+    private func handleAppear() {
+        view.prepareStageCharacterLimit()
+        view.syncModelWithConfiguration()
+        view.overlayController.update(
+            keys: view.model.displayedKeys,
+            groups: view.model.groups,
+            pressedKeyCodes: view.model.pressedKeyCodes,
+            stageHasFilled: view.model.stageHasFilled,
+            stageIsHidden: view.model.stageIsHidden,
+            configuration: view.overlayConfiguration
+        )
+    }
+
+    private func handleConfigurationChange() {
+        view.syncModelWithConfiguration()
+        view.pushOverlayUpdate()
+    }
+}
+#endif
+
+#if os(macOS)
+private struct PermissionAlertModifier: ViewModifier {
+    let model: KeyDisplayModel
+
+    func body(content: Content) -> some View {
+        content.alert(
+            "需要“输入监控”权限",
+            isPresented: Binding(
+                get: { model.showPermissionAlert },
+                set: { model.showPermissionAlert = $0 }
+            )
+        ) {
+            Button("打开系统设置") { model.openInputMonitoringSettings() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("允许 kkvis 在系统设置的“隐私与安全性 → 输入监控”中访问按键事件，然后返回并重新开启显示。")
+        }
+    }
+}
+#endif
