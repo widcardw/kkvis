@@ -207,7 +207,11 @@ private final class KeyOverlayPresentation {
     )
 
     var visibleKeys: [DisplayedKey] {
-        guard configuration.characterMode == .modified else { return keys }
+        // 仅 keycaps 模式在"跟随 Modifier"下隐藏单独按住的 shift；
+        // stage 模式下修饰键作为历史快照的一部分，不做过滤（否则松开其它修饰键后 shift 会消失）。
+        guard configuration.displayStyle == .keycaps, configuration.characterMode == .modified else {
+            return keys
+        }
         let hasOtherModifier = pressedKeyCodes.contains {
             [54, 55, 58, 59, 61, 62, 63].contains($0)
         }

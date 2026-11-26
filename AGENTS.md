@@ -132,15 +132,21 @@
 - **只有一个"当前活跃气泡"** 接收按键（`groups.last`，当其未冻结时）；其余气泡只等待过期。
 - grouped 按下修饰键：只记 `pressedKeyCodes`，不建泡、不追加。
 - grouped 按下普通键：
-  1. 若 `groups.last` 不存在或已"满"（宽度 ≥ 阈值）→ 新建 `KeyGroup` 追加到 `groups`，并记录该气泡的修饰键前缀快照。
+  1. 若带修饰键（`activeModifiers` 非空）→ **一律新建气泡**（每个组合独立，如 ⌘A ⌘C ⌘D 分别为三个气泡）；否则若 `groups.last` 不存在、已"满"（宽度 ≥ 阈值）、或 `groups.last` 是带修饰键前缀的组合气泡 → 新建 `KeyGroup`。
   2. 向当前气泡的 `keys` 追加：若与末位同 keyCode 且同 isModified → `pressCount + 1`（`A×3`）；否则追加新 `DisplayedKey`。
   3. 若气泡刚创建且当前有修饰键 → 先把修饰键（按 `groupedTextModifierKeyCodes` 顺序）追加进气泡。
 - grouped 松开任意键：只更新 `pressedKeyCodes`，不影响已有气泡（历史快照）。
 - 每个气泡独立过期 Task。**每次向气泡追加按键都会 cancel 并重建该气泡的过期 Task**（续期），因此活跃气泡不会中途消失；停止输入 `groupDuration` 秒后才移除。冻结后的旧气泡不再续期。
-- 修饰键前缀：仅在气泡"首次收到按键"时写入一次，因此同一气泡内不会重复追加 modifier；每个新气泡会重新带上当时按住的修饰键（这是"⌘ A" / "⌘ B"分行各带 ⌘ 的原因）。
+- 修饰键前缀：仅在气泡"首次收到按键"时写入一次；每个新气泡会重新带上当时按住的修饰键。修饰键按 ⌃ ⌥ ⇧ ⌘ 惯例顺序排列（`sortedModifiers`）。
 
 ### 8.2 stage
-保持输入历史快照策略不变。
+- 修饰键单独按下只记 `pressedKeyCodes`，不追加任何内容。
+- 按下普通键时，把"当前按住的修饰键（按 ⌃ ⌥ ⇧ ⌘ 惯例顺序）+ 该键"作为**一个完整快照**一次性追加（`appendStageCombo`）。
+- 松开任何键都不从 `displayedKeys` 移除，历史快照保留，仅由 `stageMaxCharacters`/宽度推挤或超时清空。
+- `stageTextModifierKeyCodes` 现在包含 shift（56/60），因此 `⌘⇧A` 会完整显示 `⌘ ⇧ A`，松开 shift 后不消失。
+- 同键连打（无修饰键前缀）仍合并为 `×N`；移除旧的 `stageLoggedModifierKeyCodes` 去重集合。
+- `visibleKeys` 的 shift 过滤只在 keycaps 模式生效；stage/grouped 不过滤，避免松开其它修饰键后 shift 消失。
+- 普通键只会并入"纯普通键气泡"（不以修饰键开头），不塞进 `⌘A` 这类组合气泡。
 
 ### 8.3 布局与视图
 - `KeyOverlayLayout.size(forGroups:)` / `groupWidth(for:)` / `bubbleHeight(for:)` / `groupedMaxWidth(ratioPercent:...)` / `groupWidth(forKeys:...)`。

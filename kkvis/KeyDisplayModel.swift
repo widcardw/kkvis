@@ -56,7 +56,6 @@ final class KeyDisplayModel {
     @ObservationIgnored private var stageLastActivityTime: TimeInterval?
     @ObservationIgnored private var stageLastInputTime: TimeInterval?
     @ObservationIgnored private var stageIdleHideDuration = 60.0
-    @ObservationIgnored private var stageLoggedModifierKeyCodes: Set<UInt16> = []
     @ObservationIgnored private var stageMaxCharacters = 12
     @ObservationIgnored private var stageWidth = KeyOverlayLayout.defaultStageWidth
     @ObservationIgnored private var stageFontSize: CGFloat = 20
@@ -67,7 +66,7 @@ final class KeyDisplayModel {
     @ObservationIgnored private var lastCharacterKeyCode: UInt16?
 
     private static let modifierKeyCodes: Set<UInt16> = [54, 55, 56, 57, 58, 59, 60, 61, 62, 63]
-    private static let stageTextModifierKeyCodes: Set<UInt16> = [54, 55, 58, 59, 61, 62]
+    private static let stageTextModifierKeyCodes: Set<UInt16> = [54, 55, 56, 58, 59, 60, 61, 62]
     private static let groupedTextModifierKeyCodes: Set<UInt16> = [54, 55, 56, 58, 59, 60, 61, 62]
 
     func startMonitoring() {
@@ -131,7 +130,6 @@ final class KeyDisplayModel {
         displayedKeys.removeAll()
         groups.removeAll()
         stageHasFilled = false
-        stageLoggedModifierKeyCodes.removeAll()
         pressCounts.removeAll()
         releaseTimes.removeAll()
         lastCharacterKeyCode = nil
@@ -246,7 +244,6 @@ final class KeyDisplayModel {
         stageLastInputTime = nil
         stageIsHidden = false
         stageHasFilled = false
-        stageLoggedModifierKeyCodes.removeAll()
         groupExpirationTasks.values.forEach { $0.cancel() }
         groupExpirationTasks.removeAll()
         displayedKeys.removeAll()
@@ -269,27 +266,12 @@ final class KeyDisplayModel {
                 recordStageInput()
                 stageLastActivityTime = ProcessInfo.processInfo.systemUptime
                 scheduleStageClear(after: stageDuration)
+                // 修饰键单独按下不追加；只有按下普通键时才把"当前按住的所有修饰键 + 该键"
+                // 作为一个完整快照追加，松开任何键都不会从历史里移除。
                 if isModifier {
-                    appendStageModifiers(isModified: isModified)
-                } else {
-                    appendStageModifiers(isModified: isModified)
-                    if let lastKey = displayedKeys.last,
-                       lastKey.keyCode == keyCode,
-                       (characterMode != .modified || lastKey.isModified == isModified) {
-                        displayedKeys[displayedKeys.count - 1] = DisplayedKey(
-                            id: lastKey.id,
-                            keyCode: keyCode,
-                            isModified: isModified,
-                            pressCount: lastKey.pressCount + 1
-                        )
-                        trimStageCharacters()
-                    } else {
-                        displayedKeys.append(
-                            DisplayedKey(keyCode: keyCode, isModified: isModified, pressCount: 1)
-                        )
-                        trimStageCharacters()
-                    }
+                    return
                 }
+                appendStageCombo(keyCode: keyCode, isModified: isModified)
                 return
             }
 
@@ -342,7 +324,7 @@ final class KeyDisplayModel {
             guard pressedKeyCodes.contains(keyCode) else { return }
             pressedKeyCodes.removeAll { $0 == keyCode }
             if displayStyle == .stage {
-                stageLoggedModifierKeyCodes.remove(keyCode)
+                // 松开任何键都不从历史移除，只更新按键状态。
                 recordStageInput()
                 return
             }
@@ -371,9 +353,8 @@ final class KeyDisplayModel {
 
     /// 把按键追加到当前活跃气泡；若不存在或已满，则新建气泡。
     private func appendGroupedKey(keyCode: UInt16, isModified: Bool) {
-        let activeModifiers = pressedKeyCodes.filter {
-            Self.groupedTextModifierKeyCodes.contains($0)
-        }
+        // 按 macOS 惯例顺序排列修饰键（⌃ ⌥ ⇧ ⌘），保证显示稳定可预期。
+        let activeModifiers = Self.sortedModifiers(in: pressedKeyCodes)
         let maxWidth = KeyOverlayLayout.groupedMaxWidth(
             ratioPercent: groupWidthRatioPercent,
             fontSize: stageFontSize,
@@ -384,17 +365,26 @@ final class KeyDisplayModel {
         // 用 92% 的阈值换泡，保证气泡渲染后不会贴边挤压。
         let effectiveMaxWidth = maxWidth * 0.92
 
-        // 判断当前气泡是否还可用（存在且未超出宽度阈值）
+        // 判断当前气泡是否还可用：带修饰键的组合一律开启新气泡（每个组合独立），
+        // 无修饰键时按宽度判断是否还能放进当前气泡。
         var needsNewGroup = true
-        if let last = groups.last {
-            let widthAfterAppend = KeyOverlayLayout.groupWidth(
-                forKeys: last.keys + [DisplayedKey(keyCode: keyCode, isModified: isModified, pressCount: 1)],
-                characterMode: characterMode,
-                fontSize: stageFontSize,
-                fallbackFontFamily: stageFallbackFontFamily
-            )
-            if widthAfterAppend <= effectiveMaxWidth {
-                needsNewGroup = false
+        if !activeModifiers.isEmpty {
+            needsNewGroup = true
+        } else if let last = groups.last {
+            // 只允许并入"纯普通键气泡"（不含修饰键前缀），避免普通键被塞进 ⌘A 这类组合气泡。
+            let lastStartsWithModifier = last.keys.first.map {
+                Self.groupedTextModifierKeyCodes.contains($0.keyCode)
+            } ?? false
+            if !lastStartsWithModifier {
+                let widthAfterAppend = KeyOverlayLayout.groupWidth(
+                    forKeys: last.keys + [DisplayedKey(keyCode: keyCode, isModified: isModified, pressCount: 1)],
+                    characterMode: characterMode,
+                    fontSize: stageFontSize,
+                    fallbackFontFamily: stageFallbackFontFamily
+                )
+                if widthAfterAppend <= effectiveMaxWidth {
+                    needsNewGroup = false
+                }
             }
         }
 
@@ -445,27 +435,50 @@ final class KeyDisplayModel {
         displayedKeys.removeAll()
     }
 
-    private func appendStageModifiers(isModified: Bool) {
-        let activeModifiers = pressedKeyCodes.filter {
-            Self.stageTextModifierKeyCodes.contains($0)
-                || Self.isShiftKeyCode($0)
-        }
-        let hasShift = activeModifiers.contains(where: Self.isShiftKeyCode)
-        let hasOtherModifier = activeModifiers.contains {
-            Self.stageTextModifierKeyCodes.contains($0)
-        }
-        let eligibleModifiers = activeModifiers.filter {
-            Self.stageTextModifierKeyCodes.contains($0)
-                || (hasShift && hasOtherModifier && Self.isShiftKeyCode($0))
+    /// 把"当前按住的所有修饰键 + 该普通键"作为一个完整快照追加到 Stage。
+    /// 快照一旦追加就保留在历史中，松开修饰键/按键都不会移除它，
+    /// 只会被 `stageMaxCharacters`/宽度推挤或超时清空。
+    private func appendStageCombo(keyCode: UInt16, isModified: Bool) {
+        // 按 macOS 惯例顺序排列修饰键（⌃ ⌥ ⇧ ⌘），保证显示稳定、可预期。
+        let activeModifiers = Self.sortedModifiers(in: pressedKeyCodes)
+
+        // 若上一个字符正是同键、且本次没有新增修饰键前缀，则合并为 ×N 计数。
+        if activeModifiers.isEmpty,
+           let lastKey = displayedKeys.last,
+           lastKey.keyCode == keyCode,
+           (characterMode != .modified || lastKey.isModified == isModified) {
+            displayedKeys[displayedKeys.count - 1] = DisplayedKey(
+                id: lastKey.id,
+                keyCode: keyCode,
+                isModified: isModified,
+                pressCount: lastKey.pressCount + 1
+            )
+            trimStageCharacters()
+            return
         }
 
-        for keyCode in eligibleModifiers where !stageLoggedModifierKeyCodes.contains(keyCode) {
+        for modifierKeyCode in activeModifiers {
             displayedKeys.append(
-                DisplayedKey(keyCode: keyCode, isModified: isModified, pressCount: 1)
+                DisplayedKey(keyCode: modifierKeyCode, isModified: isModified, pressCount: 1)
             )
-            stageLoggedModifierKeyCodes.insert(keyCode)
         }
+        displayedKeys.append(
+            DisplayedKey(keyCode: keyCode, isModified: isModified, pressCount: 1)
+        )
         trimStageCharacters()
+    }
+
+    /// 把按键集合中的修饰键按 macOS 惯例顺序（⌃ ⌥ ⇧ ⌘）排列。
+    private static func sortedModifiers(in keyCodes: [UInt16]) -> [UInt16] {
+        let order: [UInt16: Int] = [
+            59: 0, 62: 0,   // ⌃ control
+            58: 1, 61: 1,   // ⌥ option
+            56: 2, 60: 2,   // ⇧ shift
+            54: 3, 55: 3    // ⌘ command
+        ]
+        return keyCodes
+            .filter { modifierKeyCodes.contains($0) && order[$0] != nil }
+            .sorted { (order[$0] ?? 9) < (order[$1] ?? 9) }
     }
 
     private static func isShiftKeyCode(_ keyCode: UInt16) -> Bool {
@@ -514,7 +527,6 @@ final class KeyDisplayModel {
 
     private func clearStageCharacters() {
         displayedKeys.removeAll()
-        stageLoggedModifierKeyCodes.removeAll()
         stageLastActivityTime = nil
         stageHasFilled = false
         stageClearTask = nil
