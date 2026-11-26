@@ -6,13 +6,24 @@ import Observation
 struct DisplayedKey: Identifiable, Equatable {
     let id: UUID
     let keyCode: UInt16
+    /// 仅表示 ⇧ shift / caps lock 是否按下（会影响字符输出的上档符号）。
     let isModified: Bool
+    /// 表示是否按住了 ⌘ / ⌃ / ⌥ 这类不改变字符本身的修饰键。
+    /// 含此类修饰键时，字符按"大写原样"显示（如 ⌘1 → 1，⌘a → A）。
+    let hasNonShiftModifier: Bool
     let pressCount: Int
 
-    init(id: UUID = UUID(), keyCode: UInt16, isModified: Bool, pressCount: Int) {
+    init(
+        id: UUID = UUID(),
+        keyCode: UInt16,
+        isModified: Bool,
+        hasNonShiftModifier: Bool = false,
+        pressCount: Int
+    ) {
         self.id = id
         self.keyCode = keyCode
         self.isModified = isModified
+        self.hasNonShiftModifier = hasNonShiftModifier
         self.pressCount = pressCount
     }
 }
@@ -256,7 +267,7 @@ final class KeyDisplayModel {
         }
     }
 
-    fileprivate func handle(keyCode: UInt16, isDown: Bool, isModified: Bool = false) {
+    fileprivate func handle(keyCode: UInt16, isDown: Bool, isModified: Bool = false, hasNonShiftModifier: Bool = false) {
         if isDown {
             guard !pressedKeyCodes.contains(keyCode) else { return }
 
@@ -271,7 +282,7 @@ final class KeyDisplayModel {
                 if isModifier {
                     return
                 }
-                appendStageCombo(keyCode: keyCode, isModified: isModified)
+                appendStageCombo(keyCode: keyCode, isModified: isModified, hasNonShiftModifier: hasNonShiftModifier)
                 return
             }
 
@@ -300,7 +311,7 @@ final class KeyDisplayModel {
 
             if displayStyle == .grouped {
                 pressedKeyCodes.append(keyCode)
-                appendGroupedKey(keyCode: keyCode, isModified: isModified)
+                appendGroupedKey(keyCode: keyCode, isModified: isModified, hasNonShiftModifier: hasNonShiftModifier)
                 return
             }
 
@@ -309,12 +320,18 @@ final class KeyDisplayModel {
             pressCounts[keyCode] = pressCount
             pressedKeyCodes.append(keyCode)
 
-            let key = DisplayedKey(keyCode: keyCode, isModified: isModified, pressCount: pressCount)
+            let key = DisplayedKey(
+                keyCode: keyCode,
+                isModified: isModified,
+                hasNonShiftModifier: hasNonShiftModifier,
+                pressCount: pressCount
+            )
             if let index = displayedKeys.firstIndex(where: { $0.keyCode == keyCode }) {
                 displayedKeys[index] = DisplayedKey(
                     id: displayedKeys[index].id,
                     keyCode: keyCode,
                     isModified: isModified,
+                    hasNonShiftModifier: hasNonShiftModifier,
                     pressCount: pressCount
                 )
             } else {
@@ -352,7 +369,7 @@ final class KeyDisplayModel {
     }
 
     /// 把按键追加到当前活跃气泡；若不存在或已满，则新建气泡。
-    private func appendGroupedKey(keyCode: UInt16, isModified: Bool) {
+    private func appendGroupedKey(keyCode: UInt16, isModified: Bool, hasNonShiftModifier: Bool) {
         // 按 macOS 惯例顺序排列修饰键（⌃ ⌥ ⇧ ⌘），保证显示稳定可预期。
         let activeModifiers = Self.sortedModifiers(in: pressedKeyCodes)
         let maxWidth = KeyOverlayLayout.groupedMaxWidth(
@@ -365,19 +382,23 @@ final class KeyDisplayModel {
         // 用 92% 的阈值换泡，保证气泡渲染后不会贴边挤压。
         let effectiveMaxWidth = maxWidth * 0.92
 
-        // 判断当前气泡是否还可用：带修饰键的组合一律开启新气泡（每个组合独立），
-        // 无修饰键时按宽度判断是否还能放进当前气泡。
+        // 是否含 ⌘/⌃/⌥ 这类非 shift 修饰键。含此类修饰键时，该按键属于"独立组合"，
+        // 强制开启新气泡（如 ⌘A、⌘C、⌘D 各成一组）。
+        // 仅 shift（或没有任何修饰键）时，按键正常累积进当前气泡，按宽度决定是否换泡。
+        let isIndependentCombo = hasNonShiftModifier
+
         var needsNewGroup = true
-        if !activeModifiers.isEmpty {
+        if isIndependentCombo {
             needsNewGroup = true
         } else if let last = groups.last {
-            // 只允许并入"纯普通键气泡"（不含修饰键前缀），避免普通键被塞进 ⌘A 这类组合气泡。
-            let lastStartsWithModifier = last.keys.first.map {
-                Self.groupedTextModifierKeyCodes.contains($0.keyCode)
+            // 普通键/仅 shift 键可以并入"非组合气泡"（不以非 shift 修饰键开头），
+            // 但不会并入 ⌘A 这类组合气泡。这里用气泡内是否含非 shift 修饰键前缀判断。
+            let lastIsIndependentCombo = last.keys.first.map {
+                Self.isNonShiftModifierKeyCode($0.keyCode)
             } ?? false
-            if !lastStartsWithModifier {
+            if !lastIsIndependentCombo {
                 let widthAfterAppend = KeyOverlayLayout.groupWidth(
-                    forKeys: last.keys + [DisplayedKey(keyCode: keyCode, isModified: isModified, pressCount: 1)],
+                    forKeys: last.keys + [DisplayedKey(keyCode: keyCode, isModified: isModified, hasNonShiftModifier: hasNonShiftModifier, pressCount: 1)],
                     characterMode: characterMode,
                     fontSize: stageFontSize,
                     fallbackFontFamily: stageFallbackFontFamily
@@ -388,11 +409,15 @@ final class KeyDisplayModel {
             }
         }
 
+        // 只有"非 shift 修饰键"才作为气泡前缀写入：shift 已经体现在字符本身
+        // （⇧1 → !、⇧a → A），不再单独显示 ⇧ 图标。
+        let prefixModifiers = activeModifiers.filter { Self.isNonShiftModifierKeyCode($0) }
+
         if needsNewGroup {
             var initialKeys: [DisplayedKey] = []
-            for modifierKeyCode in activeModifiers {
+            for modifierKeyCode in prefixModifiers {
                 initialKeys.append(
-                    DisplayedKey(keyCode: modifierKeyCode, isModified: isModified, pressCount: 1)
+                    DisplayedKey(keyCode: modifierKeyCode, isModified: isModified, hasNonShiftModifier: hasNonShiftModifier, pressCount: 1)
                 )
             }
             let group = KeyGroup(keys: initialKeys)
@@ -400,9 +425,9 @@ final class KeyDisplayModel {
             scheduleGroupExpiration(for: group.id)
         } else if groups[groups.count - 1].keys.isEmpty {
             // 空气泡首次收到按键时，补上当前修饰键前缀
-            for modifierKeyCode in activeModifiers {
+            for modifierKeyCode in prefixModifiers {
                 groups[groups.count - 1].keys.append(
-                    DisplayedKey(keyCode: modifierKeyCode, isModified: isModified, pressCount: 1)
+                    DisplayedKey(keyCode: modifierKeyCode, isModified: isModified, hasNonShiftModifier: hasNonShiftModifier, pressCount: 1)
                 )
             }
         }
@@ -416,11 +441,12 @@ final class KeyDisplayModel {
                 id: lastKey.id,
                 keyCode: keyCode,
                 isModified: isModified,
+                hasNonShiftModifier: hasNonShiftModifier,
                 pressCount: lastKey.pressCount + 1
             )
         } else {
             current.keys.append(
-                DisplayedKey(keyCode: keyCode, isModified: isModified, pressCount: 1)
+                DisplayedKey(keyCode: keyCode, isModified: isModified, hasNonShiftModifier: hasNonShiftModifier, pressCount: 1)
             )
         }
         groups[groups.count - 1] = current
@@ -438,7 +464,7 @@ final class KeyDisplayModel {
     /// 把"当前按住的所有修饰键 + 该普通键"作为一个完整快照追加到 Stage。
     /// 快照一旦追加就保留在历史中，松开修饰键/按键都不会移除它，
     /// 只会被 `stageMaxCharacters`/宽度推挤或超时清空。
-    private func appendStageCombo(keyCode: UInt16, isModified: Bool) {
+    private func appendStageCombo(keyCode: UInt16, isModified: Bool, hasNonShiftModifier: Bool) {
         // 按 macOS 惯例顺序排列修饰键（⌃ ⌥ ⇧ ⌘），保证显示稳定、可预期。
         let activeModifiers = Self.sortedModifiers(in: pressedKeyCodes)
 
@@ -446,26 +472,44 @@ final class KeyDisplayModel {
         if activeModifiers.isEmpty,
            let lastKey = displayedKeys.last,
            lastKey.keyCode == keyCode,
-           (characterMode != .modified || lastKey.isModified == isModified) {
+           (characterMode != .modified
+                || (lastKey.isModified == isModified && lastKey.hasNonShiftModifier == hasNonShiftModifier)) {
             displayedKeys[displayedKeys.count - 1] = DisplayedKey(
                 id: lastKey.id,
                 keyCode: keyCode,
                 isModified: isModified,
+                hasNonShiftModifier: hasNonShiftModifier,
                 pressCount: lastKey.pressCount + 1
             )
             trimStageCharacters()
             return
         }
 
-        for modifierKeyCode in activeModifiers {
+        // 只有非 shift 修饰键才显示图标；shift 已体现在字符本身（⇧1 → !）。
+        for modifierKeyCode in activeModifiers where Self.isNonShiftModifierKeyCode(modifierKeyCode) {
             displayedKeys.append(
-                DisplayedKey(keyCode: modifierKeyCode, isModified: isModified, pressCount: 1)
+                DisplayedKey(
+                    keyCode: modifierKeyCode,
+                    isModified: isModified,
+                    hasNonShiftModifier: hasNonShiftModifier,
+                    pressCount: 1
+                )
             )
         }
         displayedKeys.append(
-            DisplayedKey(keyCode: keyCode, isModified: isModified, pressCount: 1)
+            DisplayedKey(
+                keyCode: keyCode,
+                isModified: isModified,
+                hasNonShiftModifier: hasNonShiftModifier,
+                pressCount: 1
+            )
         )
         trimStageCharacters()
+    }
+
+    /// 是否为非 shift 修饰键（⌘/⌃/⌥）。
+    private static func isNonShiftModifierKeyCode(_ keyCode: UInt16) -> Bool {
+        groupedTextModifierKeyCodes.contains(keyCode) && !isShiftKeyCode(keyCode)
     }
 
     /// 把按键集合中的修饰键按 macOS 惯例顺序（⌃ ⌥ ⇧ ⌘）排列。
@@ -622,7 +666,12 @@ private nonisolated func keyEventTapCallback(
             model.handle(
                 keyCode: keyCode,
                 isDown: type == .keyDown,
-                isModified: event.flags.contains(.maskShift) || event.flags.contains(.maskCommand) || event.flags.contains(.maskControl) || event.flags.contains(.maskAlternate)
+                // isModified 只表示"是否影响字符输出"（shift / caps lock）。
+                isModified: event.flags.contains(.maskShift) || event.flags.contains(.maskAlphaShift),
+                // hasNonShiftModifier 表示按住了 ⌘/⌃/⌥，此时字符按大写原样显示。
+                hasNonShiftModifier: event.flags.contains(.maskCommand)
+                    || event.flags.contains(.maskControl)
+                    || event.flags.contains(.maskAlternate)
             )
         } else if type == .flagsChanged {
             let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))

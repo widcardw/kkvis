@@ -148,6 +148,24 @@
 - `visibleKeys` 的 shift 过滤只在 keycaps 模式生效；stage/grouped 不过滤，避免松开其它修饰键后 shift 消失。
 - 普通键只会并入"纯普通键气泡"（不以修饰键开头），不塞进 `⌘A` 这类组合气泡。
 
+### 8.2.1 字符显示规则（isModified / hasNonShiftModifier）
+`DisplayedKey` 有两个相关标志：
+- `isModified`：仅 ⇧ shift / caps lock 是否按下（`maskShift` / `maskAlphaShift`）。
+- `hasNonShiftModifier`：是否按住 ⌘ / ⌃ / ⌥（`maskCommand` / `maskControl` / `maskAlternate`）。
+
+`KeyLabel.name(for:mode:)` 的优先级：
+1. **含非 shift 修饰键**（`hasNonShiftModifier`）→ 字母大写、其它字符原样：`⌘1 → 1`、`⌘a → A`、`⌘⇧1 → 1`、`⌘⇧a → A`。
+2. **只有 ⇧ shift**（`isModified` 且无 hasNonShiftModifier）→ 上档符号：`⇧1 → !`、`⇧a → A`、`⇧= → +`。
+3. **无修饰** → 由 `characterMode` 决定大小写（全大写 / 全小写 / 跟随 Modifier），符号原样。
+
+气泡/Stage 中修饰键前缀的显示：
+- **只有非 shift 修饰键（⌘⌃⌥）才显示图标前缀**；shift 已体现在字符本身，不再单独画 ⇧。
+- grouped：含非 shift 修饰键的按键**强制独立成气泡**（⌘A、⌘C、⌘D 各一组）；仅 shift 或无修饰键时正常累积进当前气泡，按宽度换泡。
+- stage：`appendStageCombo` 同样只追加非 shift 修饰键图标 + 字符，快照保留不因松键消失。
+
+---
+
+
 ### 8.3 布局与视图
 - `KeyOverlayLayout.size(forGroups:)` / `groupWidth(for:)` / `bubbleHeight(for:)` / `groupedMaxWidth(ratioPercent:...)` / `groupWidth(forKeys:...)`。
 - 宽度阈值：`屏幕可用宽度 × groupWidthRatioPercent%`（`groupedMaxWidth`）。

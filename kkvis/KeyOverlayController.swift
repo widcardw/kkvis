@@ -659,23 +659,37 @@ enum KeyLabel {
             return "Key \(key.keyCode)"
         }
 
-        if let scalar = label.unicodeScalars.first,
-           label.unicodeScalars.count == 1,
-           (65...90).contains(scalar.value) {
-            switch mode {
-            case .uppercase:
-                return label
-            case .lowercase:
-                return label.lowercased()
-            case .modified:
-                return key.isModified ? label : label.lowercased()
-            }
+        // 规则顺序：
+        // 1) 含 ⌘/⌃/⌥ 等非 shift 修饰键 → 字母大写、其它字符保持原样（如 ⌘1 → 1，⌘a → A）。
+        // 2) 只有 ⇧ shift（含 caps lock）→ 显示上档符号（如 ⇧1 → !，⇧a → A）。
+        // 3) 无修饰 → 由 characterMode 决定大小写，符号保持原样。
+
+        if key.hasNonShiftModifier {
+            // labels 中的字母本身就是大写；非字母（数字/符号）保持原样。
+            return label
         }
 
-        if mode == .modified, key.isModified {
+        if key.isModified {
+            if isUppercaseLetter(label) {
+                return label
+            }
             return shiftedSymbols[key.keyCode] ?? label
         }
-        return label
+
+        switch mode {
+        case .uppercase:
+            return label
+        case .lowercase, .modified:
+            // 没有 shift 时字母按小写显示，其它保持原样
+            return isUppercaseLetter(label) ? label.lowercased() : label
+        }
+    }
+
+    private static func isUppercaseLetter(_ label: String) -> Bool {
+        guard let scalar = label.unicodeScalars.first, label.unicodeScalars.count == 1 else {
+            return false
+        }
+        return (65...90).contains(scalar.value)
     }
 
     static func isModifier(_ keyCode: UInt16) -> Bool {
