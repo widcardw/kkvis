@@ -1,6 +1,6 @@
 import SwiftUI
 
-@main struct MyApp: App {
+@main struct KKVisApp: App {
 #if os(macOS)
     @State private var keyDisplayModel = KeyDisplayModel()
     @State private var keyOverlayController = KeyOverlayController()

@@ -187,6 +187,27 @@
 - 统一 `pushOverlayUpdate()` / `syncModelWithConfiguration()` / `prepareStageCharacterLimit()`。
 - grouped 设置区新增"气泡最大宽度占比"滑杆（`overlay.groupWidthRatioPercent`，默认 40%，范围 20–100）。
 
+## 8.5 代码结构（2025-11 拆分）
+
+原 `KeyOverlayController.swift`（726 行）与项目 `MyApp` 已拆分/改名：
+
+| 文件 | 职责 |
+|---|---|
+| `KKVisApp.swift` | `@main struct KKVisApp: App`（原 `MyApp`） |
+| `KeyOverlayConfiguration.swift` | `OverlayPosition` / `KeyCharacterMode` / `KeyDisplayStyle` 枚举 + `KeyOverlayConfiguration` 结构 |
+| `KeyOverlayLayout.swift` | 全部几何计算（stage/grouped/keycaps 尺寸、间距、宽度阈值） |
+| `KeyLabel.swift` | `KeyOverlayFont`（字体缓存/回退）+ `KeyLabel`（keyCode→字符映射、显示规则、宽度） |
+| `KeyOverlayController.swift` | `KeyOverlayPresentation`（@Observable 视图状态）+ `KeyOverlayController`（NSPanel 管理）+ `KeyOverlayView` |
+| `KeyDisplayModel.swift` | 事件监听、`handle` 分发、grouped/stage 逻辑、Task 调度（未拆分） |
+| `KeycapsOverlayView.swift` / `GroupedOverlayView.swift` / `StageOverlayView.swift` | 三种显示模式的视图 |
+| `ContentView.swift` | 设置界面（已拆成多个 `xxxSection` + `SettingsLifecycleModifier`） |
+
+- 去重：`groupedItemWidth(for:configuration:)` 委托给 `keyItemWidth(...)`；`groupWidth(for group:)` 委托给 `groupWidth(forKeys:)`。
+- 项目为 **folder-based**（`{ "kind": "folder", "path": "kkvis" }`），新增 `.swift` 文件无需手改 `project.xcproj`。
+- Scheme 由 `MyApp` 更名为 `kkvis`（`xcschemes/kkvis.xcscheme` + `xcschememanagement.plist` 同步）。
+
+---
+
 ## 9. 已知遗留 / 后续可优化
 
 1. **stage 修饰键重复追加**：同一次 stage 会话内，⌘ 按住松开再按住会再追加一个 ⌘ 图标。Stage 底部已有常驻修饰键指示灯，上方追加图标信息冗余。
