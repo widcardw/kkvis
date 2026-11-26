@@ -409,9 +409,12 @@ final class KeyDisplayModel {
             }
         }
 
-        // 只有"非 shift 修饰键"才作为气泡前缀写入：shift 已经体现在字符本身
-        // （⇧1 → !、⇧a → A），不再单独显示 ⇧ 图标。
-        let prefixModifiers = activeModifiers.filter { Self.isNonShiftModifierKeyCode($0) }
+        // 修饰键前缀规则：
+        // - 只有 shift（无 ⌘/⌃/⌥）时，shift 已体现在字符本身（⇧1 → !、⇧a → A），不写图标。
+        // - 一旦含 ⌘/⌃/⌥，字符按大写原样显示、shift 无从体现，因此所有修饰键全量写入（⌘⇧A）。
+        let prefixModifiers: [UInt16] = isIndependentCombo
+            ? activeModifiers
+            : activeModifiers.filter { Self.isNonShiftModifierKeyCode($0) }
 
         if needsNewGroup {
             var initialKeys: [DisplayedKey] = []
@@ -489,8 +492,12 @@ final class KeyDisplayModel {
             return
         }
 
-        // 只有非 shift 修饰键才显示图标；shift 已体现在字符本身（⇧1 → !）。
-        for modifierKeyCode in activeModifiers where Self.isNonShiftModifierKeyCode(modifierKeyCode) {
+        // 修饰键前缀规则与 grouped 一致：只有 shift 时靠字符体现（⇧1 → !）；
+        // 含 ⌘/⌃/⌥ 时字符大写原样显示，所有修饰键全量写入（⌘⇧A）。
+        let prefixModifiers: [UInt16] = hasNonShiftModifier
+            ? activeModifiers
+            : activeModifiers.filter { Self.isNonShiftModifierKeyCode($0) }
+        for modifierKeyCode in prefixModifiers {
             displayedKeys.append(
                 DisplayedKey(
                     keyCode: modifierKeyCode,

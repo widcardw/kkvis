@@ -158,10 +158,14 @@
 2. **只有 ⇧ shift**（`isModified` 且无 hasNonShiftModifier）→ 上档符号：`⇧1 → !`、`⇧a → A`、`⇧= → +`。
 3. **无修饰** → 由 `characterMode` 决定大小写（全大写 / 全小写 / 跟随 Modifier），符号原样。
 
-气泡/Stage 中修饰键前缀的显示：
-- **只有非 shift 修饰键（⌘⌃⌥）才显示图标前缀**；shift 已体现在字符本身，不再单独画 ⇧。
+气泡/Stage 中修饰键前缀的显示（**关键规则，勿简化**）：
+- **只有 shift 参与时**（无 ⌘/⌃/⌥）→ shift 体现在字符本身（`⇧1 → !`、`⇧a → A`），**不写 ⇧ 图标**。
+- **一旦含 ⌘/⌃/⌥** → 字符按"大写原样"显示，shift 无从体现，因此**所有修饰键全量写入**：`⌘⇧A` 显示 `⌘⇧A`，`⌃⌥⇧⌘A` 显示 `⌃⌥⇧⌘A`。此时 shift 前缀必须保留。
 - grouped：含非 shift 修饰键的按键**强制独立成气泡**（⌘A、⌘C、⌘D 各一组）；仅 shift 或无修饰键时正常累积进当前气泡，按宽度换泡。
-- stage：`appendStageCombo` 同样只追加非 shift 修饰键图标 + 字符，快照保留不因松键消失。
+- stage：`appendStageCombo` 前缀规则与 grouped 完全一致；快照保留不因松键消失。
+
+> 历史坑：曾把前缀简化为"只写非 shift 修饰键"，导致 `⌘⇧A` 显示成 `⌘A`（shift 丢失）。
+> 正确判据是 `hasNonShiftModifier`：为真则写全部修饰键，否则只写非 shift 修饰键。
 
 ---
 
