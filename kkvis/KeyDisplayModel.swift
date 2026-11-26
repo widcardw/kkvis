@@ -436,6 +436,7 @@ final class KeyDisplayModel {
         guard var current = groups.last else { return }
         if let lastKey = current.keys.last,
            lastKey.keyCode == keyCode,
+           lastKey.hasNonShiftModifier == hasNonShiftModifier,
            (characterMode != .modified || lastKey.isModified == isModified) {
             current.keys[current.keys.count - 1] = DisplayedKey(
                 id: lastKey.id,
@@ -468,12 +469,15 @@ final class KeyDisplayModel {
         // 按 macOS 惯例顺序排列修饰键（⌃ ⌥ ⇧ ⌘），保证显示稳定、可预期。
         let activeModifiers = Self.sortedModifiers(in: pressedKeyCodes)
 
-        // 若上一个字符正是同键、且本次没有新增修饰键前缀，则合并为 ×N 计数。
-        if activeModifiers.isEmpty,
+        // 若上一个字符正是同键、且本次没有非 shift 修饰键前缀，则合并为 ×N 计数。
+        // 仅 shift 不阻止合并：shift 已体现在字符本身（⇧1 → !），⇧1 连按应显示 !×N。
+        // 只有 ⌘/⌃/⌥ 这类会写入图标前缀的独立组合才不参与合并。
+        let hasPrefixModifiers = activeModifiers.contains { Self.isNonShiftModifierKeyCode($0) }
+        if !hasPrefixModifiers,
            let lastKey = displayedKeys.last,
            lastKey.keyCode == keyCode,
-           (characterMode != .modified
-                || (lastKey.isModified == isModified && lastKey.hasNonShiftModifier == hasNonShiftModifier)) {
+           lastKey.hasNonShiftModifier == hasNonShiftModifier,
+           (characterMode != .modified || lastKey.isModified == isModified) {
             displayedKeys[displayedKeys.count - 1] = DisplayedKey(
                 id: lastKey.id,
                 keyCode: keyCode,

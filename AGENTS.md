@@ -166,6 +166,19 @@
 ---
 
 
+### 8.2.2 同键合并（×N）规则
+同键连按合并为 `×N` 的条件（grouped 与 stage 一致）：
+1. 与当前气泡/历史末位是**同一 keyCode**；
+2. `hasNonShiftModifier` 相同（⌘/⌃/⌥ 组合自成身份，不参与合并）；
+3. 字符模式为「跟随 Modifier」时，`isModified` 也须相同（区分 `1` 与 `!`）；其它模式不比较大小写。
+
+补充：
+- **仅 shift 不阻止合并**：`⇧1` 连按显示 `!×N`（原先 stage 因 `activeModifiers.isEmpty` 门槛被跳过，导致 `!` 不合并、与 grouped 不一致，已修正）。
+- **含 ⌘/⌃/⌥ 的组合不合并**：`⌘1` 连按是三个独立的 `⌘1`，因为每次都带图标前缀、属于独立组合。
+- 该判断在 grouped 与 stage 中保持同一套条件，避免两边行为分叉。
+
+---
+
 ### 8.3 布局与视图
 - `KeyOverlayLayout.size(forGroups:)` / `groupWidth(for:)` / `bubbleHeight(for:)` / `groupedMaxWidth(ratioPercent:...)` / `groupWidth(forKeys:...)`。
 - 宽度阈值：`屏幕可用宽度 × groupWidthRatioPercent%`（`groupedMaxWidth`）。
