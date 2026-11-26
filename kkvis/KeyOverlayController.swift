@@ -26,7 +26,8 @@ private final class KeyOverlayPresentation {
         stageIdleHideDuration: 60,
         characterMode: .uppercase,
         displayStyle: .keycaps,
-        fallbackFontFamily: "PingFang SC"
+        fallbackFontFamily: "PingFang SC",
+        collapseRepeatedKeys: true
     )
 
     var visibleKeys: [DisplayedKey] {

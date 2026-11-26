@@ -44,6 +44,7 @@ struct ContentView: View {
     @AppStorage("overlay.characterMode") private var characterModeRawValue = KeyCharacterMode.uppercase.rawValue
     @AppStorage("overlay.displayStyle") private var displayStyleRawValue = KeyDisplayStyle.keycaps.rawValue
     @AppStorage("overlay.fallbackFontFamily") private var fallbackFontFamily = "PingFang SC"
+    @AppStorage("overlay.collapseRepeatedKeys") private var collapseRepeatedKeys = true
     @AppStorage("app.interfaceLanguage") private var interfaceLanguageRawValue = InterfaceLanguage.system.rawValue
 #endif
 
@@ -73,7 +74,8 @@ struct ContentView: View {
             stageIdleHideDuration: stageIdleHideDuration,
             characterMode: KeyCharacterMode(rawValue: characterModeRawValue) ?? .uppercase,
             displayStyle: KeyDisplayStyle(rawValue: displayStyleRawValue) ?? .keycaps,
-            fallbackFontFamily: fallbackFontFamily
+            fallbackFontFamily: fallbackFontFamily,
+            collapseRepeatedKeys: collapseRepeatedKeys
         )
     }
 
@@ -138,6 +140,7 @@ struct ContentView: View {
         model.setReleaseDuration(overlayConfiguration.releaseDuration)
         model.setGroupDuration(overlayConfiguration.groupDuration)
         model.setGroupWidthRatioPercent(overlayConfiguration.groupWidthRatioPercent)
+        model.setCollapseRepeatedKeys(overlayConfiguration.collapseRepeatedKeys)
         model.setStageDuration(overlayConfiguration.stageDuration)
         model.setStageIdleHideDuration(overlayConfiguration.stageIdleHideDuration)
         model.setStageMaxCharacters(overlayConfiguration.stageMaxCharacters)
@@ -363,9 +366,21 @@ struct ContentView: View {
             Text("气泡达到屏幕可用宽度的百分比后换新气泡")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            collapseToggle
         }
         .padding(16)
         .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    var collapseToggle: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle("重复按键折叠为 ×N", isOn: $collapseRepeatedKeys)
+                .toggleStyle(.switch)
+                .font(.subheadline)
+            Text("关闭后连续重复的按键会逐个独立显示（A A A），而不是 A×3")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
     }
 
     var stageSettingsSection: some View {
@@ -429,6 +444,7 @@ struct ContentView: View {
                 .pickerStyle(.menu)
                 Spacer(minLength: 0)
             }
+            collapseToggle
         }
         .padding(16)
         .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))

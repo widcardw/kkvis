@@ -63,6 +63,7 @@ final class KeyDisplayModel {
     @ObservationIgnored private var releaseDuration = 0.5
     @ObservationIgnored private var groupDuration = 1.5
     @ObservationIgnored private var groupWidthRatioPercent = 40.0
+    @ObservationIgnored private var collapseRepeatedKeys = true
     @ObservationIgnored private var stageDuration = 2.0
     @ObservationIgnored private var stageLastActivityTime: TimeInterval?
     @ObservationIgnored private var stageLastInputTime: TimeInterval?
@@ -176,6 +177,11 @@ final class KeyDisplayModel {
         let percent = min(max(percent, 20), 100)
         guard percent != groupWidthRatioPercent else { return }
         groupWidthRatioPercent = percent
+    }
+
+    func setCollapseRepeatedKeys(_ collapse: Bool) {
+        guard collapse != collapseRepeatedKeys else { return }
+        collapseRepeatedKeys = collapse
     }
 
     func setStageDuration(_ duration: Double) {
@@ -437,7 +443,8 @@ final class KeyDisplayModel {
 
         // 追加到当前活跃气泡
         guard var current = groups.last else { return }
-        if let lastKey = current.keys.last,
+        if collapseRepeatedKeys,
+           let lastKey = current.keys.last,
            lastKey.keyCode == keyCode,
            lastKey.hasNonShiftModifier == hasNonShiftModifier,
            (characterMode != .modified || lastKey.isModified == isModified) {
@@ -476,7 +483,8 @@ final class KeyDisplayModel {
         // 仅 shift 不阻止合并：shift 已体现在字符本身（⇧1 → !），⇧1 连按应显示 !×N。
         // 只有 ⌘/⌃/⌥ 这类会写入图标前缀的独立组合才不参与合并。
         let hasPrefixModifiers = activeModifiers.contains { Self.isNonShiftModifierKeyCode($0) }
-        if !hasPrefixModifiers,
+        if collapseRepeatedKeys,
+           !hasPrefixModifiers,
            let lastKey = displayedKeys.last,
            lastKey.keyCode == keyCode,
            lastKey.hasNonShiftModifier == hasNonShiftModifier,

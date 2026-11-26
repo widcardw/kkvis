@@ -110,5 +110,7 @@ struct KeyOverlayConfiguration: Equatable {
     var characterMode: KeyCharacterMode
     var displayStyle: KeyDisplayStyle
     var fallbackFontFamily: String
+    /// grouped / stage 下是否把连续重复按键折叠为 ×N。关闭时逐个独立显示。
+    var collapseRepeatedKeys: Bool
 }
 #endif
