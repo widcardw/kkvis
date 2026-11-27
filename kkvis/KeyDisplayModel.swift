@@ -60,6 +60,9 @@ final class KeyDisplayModel {
     @ObservationIgnored private var stageClearTask: Task<Void, Never>?
     @ObservationIgnored private var stageIdleHideTask: Task<Void, Never>?
     @ObservationIgnored private var groupExpirationTasks: [UUID: Task<Void, Never>] = [:]
+    /// 每个气泡已测量的内容宽度缓存（key: group.id），避免每次按键都全量重测已有字符。
+    /// 失效条件：气泡 keys 变化 / 字号、字符模式、字体变化（此时整体清空）。
+    @ObservationIgnored private var groupWidthCache: [UUID: CGFloat] = [:]
     @ObservationIgnored private var releaseDuration = 0.5
     @ObservationIgnored private var groupDuration = 1.5
     @ObservationIgnored private var groupWidthRatioPercent = 40.0
@@ -141,6 +144,7 @@ final class KeyDisplayModel {
         pressedKeyCodes.removeAll()
         displayedKeys.removeAll()
         groups.removeAll()
+        groupWidthCache.removeAll()
         stageHasFilled = false
         pressCounts.removeAll()
         releaseTimes.removeAll()
@@ -233,6 +237,7 @@ final class KeyDisplayModel {
     func setCharacterMode(_ mode: KeyCharacterMode) {
         guard mode != characterMode else { return }
         characterMode = mode
+        groupWidthCache.removeAll()
         if displayStyle == .stage {
             trimStageCharacters()
         }
@@ -242,6 +247,7 @@ final class KeyDisplayModel {
         guard size != stageFontSize || fallbackFontFamily != stageFallbackFontFamily else { return }
         stageFontSize = size
         stageFallbackFontFamily = fallbackFontFamily
+        groupWidthCache.removeAll()
         if displayStyle == .stage {
             stageHasFilled = stageContentWidth >= KeyOverlayLayout.stageUsableWidth(stageWidth)
             trimStageCharacters()
@@ -265,6 +271,7 @@ final class KeyDisplayModel {
         groupExpirationTasks.removeAll()
         displayedKeys.removeAll()
         groups.removeAll()
+        groupWidthCache.removeAll()
         pressCounts.removeAll()
         releaseTimes.removeAll()
         lastCharacterKeyCode = nil
@@ -403,8 +410,23 @@ final class KeyDisplayModel {
                 Self.isNonShiftModifierKeyCode($0.keyCode)
             } ?? false
             if !lastIsIndependentCombo {
-                let widthAfterAppend = KeyOverlayLayout.groupWidth(
-                    forKeys: last.keys + [DisplayedKey(keyCode: keyCode, isModified: isModified, hasNonShiftModifier: hasNonShiftModifier, pressCount: 1)],
+                // 用缓存的气泡宽度 + 新键宽度估算，避免每次按键都对已有字符全量重测。
+                let baseWidth = groupWidthCache[last.id] ?? 0
+                let newKey = DisplayedKey(
+                    keyCode: keyCode,
+                    isModified: isModified,
+                    hasNonShiftModifier: hasNonShiftModifier,
+                    pressCount: 1
+                )
+                let gap = last.keys.last.map {
+                    KeyOverlayLayout.groupedSpacing(
+                        between: $0,
+                        and: newKey,
+                        fontSize: stageFontSize
+                    )
+                } ?? 0
+                let widthAfterAppend = baseWidth + gap + KeyOverlayLayout.keyItemWidth(
+                    for: newKey,
                     characterMode: characterMode,
                     fontSize: stageFontSize,
                     fallbackFontFamily: stageFallbackFontFamily
@@ -461,6 +483,13 @@ final class KeyDisplayModel {
             )
         }
         groups[groups.count - 1] = current
+        // 同步该气泡的宽度缓存（追加了一个键后重新测量一次即可）。
+        groupWidthCache[current.id] = KeyOverlayLayout.groupWidth(
+            forKeys: current.keys,
+            characterMode: characterMode,
+            fontSize: stageFontSize,
+            fallbackFontFamily: stageFallbackFontFamily
+        )
         // 只要气泡还在接收按键，就重置它的存活计时：
         // 活跃气泡不会中途消失，停止输入 groupDuration 秒后才淡出。
         scheduleGroupExpiration(for: current.id)
@@ -549,18 +578,33 @@ final class KeyDisplayModel {
     }
 
     private func trimStageCharacters() {
-        if stageContentWidth >= KeyOverlayLayout.stageUsableWidth(stageWidth) {
+        let usableWidth = KeyOverlayLayout.stageUsableWidth(stageWidth)
+        // 只测量一次总宽，之后每移除一个字符就累减它的宽度，
+        // 避免在循环里反复对所有字符做字体测量（O(n²) → O(n)）。
+        var width = measuredStageContentWidth()
+        if width >= usableWidth {
             stageHasFilled = true
         }
 
-        while displayedKeys.count > stageMaxCharacters
-            || (stageHasFilled && displayedKeys.count > 1
-                && stageContentWidth > KeyOverlayLayout.stageUsableWidth(stageWidth)) {
-            displayedKeys.removeFirst()
+        while !displayedKeys.isEmpty,
+              (displayedKeys.count > stageMaxCharacters
+                || (stageHasFilled && displayedKeys.count > 1 && width > usableWidth)) {
+            let removed = displayedKeys.removeFirst()
+            width -= KeyLabel.stageWidth(
+                for: removed,
+                characterMode: characterMode,
+                fontSize: stageFontSize,
+                fallbackFontFamily: stageFallbackFontFamily
+            )
         }
     }
 
     private var stageContentWidth: CGFloat {
+        measuredStageContentWidth()
+    }
+
+    /// 用当前配置测量整个 Stage 内容的宽度（单次全量）。
+    private func measuredStageContentWidth() -> CGFloat {
         KeyOverlayLayout.measuredStageContentWidth(
             for: displayedKeys,
             characterMode: characterMode,
@@ -635,6 +679,7 @@ final class KeyDisplayModel {
             guard let self, !Task.isCancelled else { return }
             self.groups.removeAll { $0.id == groupId }
             self.groupExpirationTasks[groupId] = nil
+            self.groupWidthCache[groupId] = nil
         }
     }
 

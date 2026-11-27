@@ -172,7 +172,7 @@ enum KeyOverlayLayout {
         return width
     }
 
-    private static func keyItemWidth(
+    static func keyItemWidth(
         for key: DisplayedKey,
         characterMode: KeyCharacterMode,
         fontSize: CGFloat,
@@ -184,7 +184,7 @@ enum KeyOverlayLayout {
             .width
         guard key.pressCount >= 2 else { return labelWidth }
 
-        let badgeFont = NSFont.systemFont(ofSize: max(9, fontSize * 0.58), weight: .bold)
+        let badgeFont = KeyOverlayFont.badgeNSFont(size: max(9, fontSize * 0.58), weight: .bold)
         let badgeWidth = ("×\(key.pressCount)" as NSString)
             .size(withAttributes: [.font: badgeFont])
             .width

@@ -263,6 +263,27 @@
 
 ---
 
+## 8.6 性能要点 & 系统托盘
+
+### 性能
+- `trimStageCharacters()`：只测量一次总宽，循环内按 `KeyLabel.stageWidth` 累减被移除的字符宽度，避免 O(n²) 全量重测（当 `stageMaxCharacters` 设到 100 时尤其重要）。
+- grouped 气泡宽度缓存 `groupWidthCache: [UUID: CGFloat]`：按键时用「缓存宽度 + 新键宽度 + 间距」估算，追加后重测一次写回。失效时机：`setCharacterMode` / `setStageFont` / 模式切换 / 停止监听 / 气泡过期时清除对应项。
+- `KeyOverlayFont.badgeNSFont(size:weight:)`：`×N` 徽章的系统字体走缓存，不再每次测量新建 `NSFont`。
+
+### 系统托盘（StatusBarController）
+- `NSStatusItem` + 菜单，条目：开始/停止捕获、显示模式（单选，写 `overlay.displayStyle`，靠 ContentView 的 `@AppStorage` + onChange 联动到模型）、显示主界面、退出。
+- 由 `KKVisApp` 在窗口 `.task` 中懒创建一次（`guard statusBar == nil`）。
+
+### 单例约束（重要）
+- **主窗口必须唯一**：用 `Window("按键可视化", id: "main")` 而非 `WindowGroup`；`WindowGroup` 每次 `openWindow` 可能新建窗口。同时去掉 `⌘N`（`CommandGroup(replacing: .newItem)`）。
+- 菜单栏"显示主界面"先查找已有主窗口（`NSApp.windows` 中 `canBecomeMain && !is NSPanel`）并聚焦/还原，找不到才 `openWindow`。
+- `AppDelegate.applicationShouldTerminateAfterLastWindowClosed` 返回 `false`：关主窗口后 App 继续驻留菜单栏。
+- `KeyDisplayModel` / `KeyOverlayController` 全局各一份，由 `KKVisApp` 持有；`startMonitoring`（`guard eventTap == nil`）、`makePanelIfNeeded`（`if let panel`）均有防重入保护。
+- `StatusBarController` 注册的 `UserDefaults` 观察者在 `deinit` 中移除，避免泄漏。
+- `stageMaxCharacters == 30 → 100` 的历史迁移用 `overlay.stageMaxCharactersMigrated` 标记，只执行一次（否则用户主动设 30 会被反复改回）。
+
+---
+
 ## 9. 已知遗留 / 后续可优化
 
 1. **stage 修饰键重复追加**：同一次 stage 会话内，⌘ 按住松开再按住会再追加一个 ⌘ 图标。Stage 底部已有常驻修饰键指示灯，上方追加图标信息冗余。

@@ -38,6 +38,7 @@ struct ContentView: View {
     @AppStorage("overlay.groupWidthRatioPercent") private var groupWidthRatioPercent = 40.0
     @AppStorage("overlay.stageDuration") private var stageDuration = 2.0
     @AppStorage("overlay.stageMaxCharacters") private var stageMaxCharacters = 12.0
+    @AppStorage("overlay.stageMaxCharactersMigrated") private var stageMaxCharactersMigrated = false
     @AppStorage("overlay.stageWidth") private var stageWidth = Double(KeyOverlayLayout.defaultStageWidth)
     @AppStorage("overlay.stageIdleHideDuration") private var stageIdleHideDuration = 60.0
     @AppStorage("overlay.position") private var positionRawValue = OverlayPosition.bottomCenter.rawValue
@@ -158,8 +159,13 @@ struct ContentView: View {
     }
 
     func prepareStageCharacterLimit() {
-        if stageMaxCharacters == 30 {
-            stageMaxCharacters = 100
+        // 一次性迁移：旧版本默认值 30 已改为 100。只在首次执行，
+        // 否则用户主动设置成 30 会被反复改回 100。
+        if !stageMaxCharactersMigrated {
+            stageMaxCharactersMigrated = true
+            if stageMaxCharacters == 30 {
+                stageMaxCharacters = 100
+            }
         }
         let stageLimit = min(max(Int(stageMaxCharacters), 1), 100)
         stageMaxCharacters = Double(stageLimit)

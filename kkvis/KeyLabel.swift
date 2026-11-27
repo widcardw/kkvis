@@ -41,6 +41,17 @@ enum KeyOverlayFont {
         return font
     }
 
+    /// 系统字体（用于 ×N 徽章），同样走缓存，避免每次测量都新建 NSFont。
+    static func badgeNSFont(size: CGFloat, weight: NSFont.Weight) -> NSFont {
+        let key = CacheKey(size: size, weight: weight.rawValue, fallbackFamily: "__system__")
+        if let cached = cachedNSFonts[key] {
+            return cached
+        }
+        let font = NSFont.systemFont(ofSize: size, weight: weight)
+        cachedNSFonts[key] = font
+        return font
+    }
+
     static func nsFont(size: CGFloat, weight: NSFont.Weight, fallbackFamily: String) -> NSFont {
         let key = CacheKey(size: size, weight: weight.rawValue, fallbackFamily: fallbackFamily)
         if let cachedFont = cachedNSFonts[key] {
@@ -157,8 +168,8 @@ enum KeyLabel {
         guard key.pressCount >= 2 else { return labelWidth }
 
         let badge = "×\(key.pressCount)" as NSString
-        let badgeFont = NSFont.systemFont(
-            ofSize: max(10, fontSize * 0.55),
+        let badgeFont = KeyOverlayFont.badgeNSFont(
+            size: max(10, fontSize * 0.55),
             weight: .semibold
         )
         return labelWidth + badge.size(withAttributes: [.font: badgeFont]).width
