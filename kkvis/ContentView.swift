@@ -46,6 +46,7 @@ struct ContentView: View {
     @AppStorage("overlay.fallbackFontFamily") private var fallbackFontFamily = "PingFang SC"
     @AppStorage("overlay.collapseRepeatedKeys") private var collapseRepeatedKeys = true
     @AppStorage("overlay.keycapPressEffect") private var keycapPressEffect = true
+    @AppStorage("overlay.keycapTheme") private var keycapThemeRawValue = KeycapTheme.dark.rawValue
     @AppStorage("app.interfaceLanguage") private var interfaceLanguageRawValue = InterfaceLanguage.system.rawValue
 #endif
 
@@ -77,7 +78,8 @@ struct ContentView: View {
             displayStyle: KeyDisplayStyle(rawValue: displayStyleRawValue) ?? .keycaps,
             fallbackFontFamily: fallbackFontFamily,
             collapseRepeatedKeys: collapseRepeatedKeys,
-            keycapPressEffect: keycapPressEffect
+            keycapPressEffect: keycapPressEffect,
+            keycapTheme: KeycapTheme(rawValue: keycapThemeRawValue) ?? .dark
         )
     }
 
@@ -482,6 +484,19 @@ struct ContentView: View {
                 ),
                 step: 0.1
             )
+            HStack(spacing: 12) {
+                Text("键帽配色")
+                    .font(.subheadline)
+                    .frame(width: 104, alignment: .leading)
+                Picker("键帽配色", selection: $keycapThemeRawValue) {
+                    ForEach(KeycapTheme.allCases) { theme in
+                        Text(theme.title).tag(theme.rawValue)
+                    }
+                }
+                .pickerStyle(.menu)
+                Spacer(minLength: 0)
+            }
+
             VStack(alignment: .leading, spacing: 4) {
                 Toggle("按下时的立体效果", isOn: $keycapPressEffect)
                     .toggleStyle(.switch)

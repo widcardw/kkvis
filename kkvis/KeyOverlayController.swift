@@ -28,7 +28,8 @@ private final class KeyOverlayPresentation {
         displayStyle: .keycaps,
         fallbackFontFamily: "PingFang SC",
         collapseRepeatedKeys: true,
-        keycapPressEffect: true
+        keycapPressEffect: true,
+        keycapTheme: .dark
     )
 
     var visibleKeys: [DisplayedKey] {

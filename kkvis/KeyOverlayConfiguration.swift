@@ -94,6 +94,61 @@ enum KeyDisplayStyle: String, CaseIterable, Identifiable {
     }
 }
 
+/// keycaps 模式的键帽配色主题（深色 / 浅色）。
+enum KeycapTheme: String, CaseIterable, Identifiable {
+    case dark
+    case light
+
+    var id: String { rawValue }
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .dark: "深色"
+        case .light: "浅色"
+        }
+    }
+
+    /// 键帽主体填充色。
+    var bodyFill: Color {
+        switch self {
+        case .dark: .black.opacity(0.72)
+        case .light: Color(white: 0.97)
+        }
+    }
+
+    /// 底部露出的"侧壁/月牙"颜色：主体上暗下亮的层次。
+    var sidewallFill: Color {
+        switch self {
+        case .dark: Color(white: 0.42)
+        case .light: Color(white: 0.78)
+        }
+    }
+
+    /// 字符颜色。
+    var textColor: Color {
+        switch self {
+        case .dark: .white
+        case .light: Color(white: 0.12)
+        }
+    }
+
+    /// 键帽描边颜色。
+    var strokeColor: Color {
+        switch self {
+        case .dark: .white.opacity(0.22)
+        case .light: .black.opacity(0.16)
+        }
+    }
+
+    /// 关闭立体效果时的外投影颜色。
+    var shadowColor: Color {
+        switch self {
+        case .dark: .black.opacity(0.24)
+        case .light: .black.opacity(0.18)
+        }
+    }
+}
+
 struct KeyOverlayConfiguration: Equatable {
     var position: OverlayPosition
     var fontSize: CGFloat
@@ -114,5 +169,7 @@ struct KeyOverlayConfiguration: Equatable {
     var collapseRepeatedKeys: Bool
     /// keycaps 模式下是否让键帽有"被按下"的立体效果。
     var keycapPressEffect: Bool
+    /// keycaps 模式的键帽配色主题。
+    var keycapTheme: KeycapTheme
 }
 #endif

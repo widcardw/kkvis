@@ -229,6 +229,14 @@
 > 历史坑：最初用 `background(alignment:.bottom)` 画一条 `frame(height:)` 的亮色矩形，圆角与键帽不匹配，看起来像"等宽伸出圆角边界的棍子"。
 > 正确做法是上面这种"两层完整圆角矩形，上层矮 depth"的 inset 月牙。
 
+### 8.3.2 keycaps 键帽配色主题（KeycapTheme）
+设置项 `overlay.keycapTheme`（`dark` / `light`，默认 `dark`），仅 keycaps 模式，下拉框位于 keycaps 专属设置区。
+
+- 色板集中在 `KeycapTheme` 扩展：`bodyFill`（主体）、`sidewallFill`（底部月牙）、`textColor`（字符）、`strokeColor`（描边）、`shadowColor`（关立体效果时的投影）。
+- 深色：主体 `black@0.72`、月牙 `white 0.42`、字符白、描边 `white@0.22`。
+- 浅色：主体 `white 0.97`、月牙 `white 0.78`、字符 `white 0.12`、描边 `black@0.16`。
+- stage / grouped 不做主题切换（它们是深色浮层语义，亮色需整套重刷，暂不支持）。
+
 ### 8.4 ContentView
 - 大 ViewBuilder 拆分为多个 `var xxxSection`，生命周期逻辑放到 `SettingsLifecycleModifier` / `PermissionAlertModifier`。
 - 统一 `pushOverlayUpdate()` / `syncModelWithConfiguration()` / `prepareStageCharacterLimit()`。

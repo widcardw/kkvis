@@ -37,16 +37,18 @@ struct KeycapsOverlayView: View {
         // 文字跟随主体中心，实现"静止略偏上、按下回到正中"。
         let textOffsetY = -depth / 2
 
-        return ZStack(alignment: .top) {
-            // 底层：不透明中灰，就是露出的"月牙"（键帽侧壁）。
-            // 用固定灰而不是半透明白：比深色主体亮一档，深/浅背景下都能看出立体层次。
-            RoundedRectangle(cornerRadius: corner, style: .continuous)
-                .fill(Color(white: 0.42))
+        let theme = configuration.keycapTheme
 
-            // 上层：深色主体。整体高度比键帽矮 depth，圆角保持不变，
+        return ZStack(alignment: .top) {
+            // 底层：不透明色，就是露出的"月牙"（键帽侧壁）。
+            // 用固定实色而不是半透明：比主体亮一档，深/浅背景下都能看出立体层次。
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .fill(theme.sidewallFill)
+
+            // 上层：主体。整体高度比键帽矮 depth，圆角保持不变，
             // 于是底部露出一道随圆角自然收窄的月牙，吸附在键帽下沿。
             RoundedRectangle(cornerRadius: corner, style: .continuous)
-                .fill(.black.opacity(0.72))
+                .fill(theme.bodyFill)
                 .frame(height: max(0, keySize - depth))
 
             Text(KeyLabel.name(for: key, mode: configuration.characterMode))
@@ -59,7 +61,7 @@ struct KeycapsOverlayView: View {
                 )
                 .lineLimit(1)
                 .minimumScaleFactor(0.35)
-                .foregroundStyle(.white)
+                .foregroundStyle(theme.textColor)
                 .padding(configuration.keyPadding)
                 // 深色主体比键帽矮 depth，其中心上移 depth/2 → 文字随之上浮。
                 .offset(y: textOffsetY)
@@ -69,12 +71,14 @@ struct KeycapsOverlayView: View {
         .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: corner, style: .continuous)
-                .strokeBorder(.white.opacity(0.22), lineWidth: 1)
+                .strokeBorder(theme.strokeColor, lineWidth: 1)
         }
         // 立体效果开启时不画外投影：投影会从底边往下投 3px、正好盖住底部月牙，
         // 在浅色背景下让月牙"消失"。关闭立体效果时保留投影，让纯色键帽更有层次。
         .shadow(
-            color: .black.opacity(configuration.keycapPressEffect ? 0 : (isEffectPressed ? 0.14 : 0.24)),
+            color: configuration.keycapPressEffect
+                ? .clear
+                : theme.shadowColor.opacity(isEffectPressed ? 0.6 : 1),
             radius: isEffectPressed ? 5 : 8,
             y: isEffectPressed ? 1 : 3
         )
@@ -98,6 +102,7 @@ struct KeycapsOverlayView: View {
                     Capsule()
                         .strokeBorder(.white.opacity(0.8), lineWidth: 0.75)
                 }
+                .shadow(color: .black.opacity(0.15), radius: 1.5, y: 0.5)
                 .offset(x: 5, y: -5)
                 .zIndex(1)
         }
