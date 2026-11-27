@@ -112,5 +112,7 @@ struct KeyOverlayConfiguration: Equatable {
     var fallbackFontFamily: String
     /// grouped / stage 下是否把连续重复按键折叠为 ×N。关闭时逐个独立显示。
     var collapseRepeatedKeys: Bool
+    /// keycaps 模式下是否让键帽有"被按下"的立体效果。
+    var keycapPressEffect: Bool
 }
 #endif

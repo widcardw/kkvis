@@ -210,6 +210,25 @@
 - `visibleGroups` 只返回最近 `groupedMaxVisibleBubbles` 个气泡（最新在末尾）。
 - **字距**：`groupedSpacing` 基础系数调到 `fontSize * 0.18`（更早为 0.28，用户反馈偏宽）。
 
+### 8.3.1 keycaps 立体按压效果（keycapPressEffect）
+设置项 `overlay.keycapPressEffect`（默认 `true`），仅 keycaps 模式。
+
+结构（`ZStack(alignment: .top)`，三层，圆角统一为 `keySize * 0.25`）：
+1. **底层**：整块不透明中灰 `RoundedRectangle`（`Color(white: 0.42)`）——比深色主体亮一档，像键帽侧壁。**
+   （不要用半透明白：会和桌面背景混色，浅背景下月牙"消失"。）
+2. **上层**：深色主体 `black.opacity(0.72)`，高度 = `keySize - depth`，圆角不变。
+   → 底部因此露出一道**随圆角自然收窄的月牙**（inset 在键帽内、紧贴下沿），不是一根矩形长条。
+3. **文字**：居中于深色主体，`offset(y: -depth/2)`，即静止略偏上、按下回到正中。
+
+- 静止 `depth = min(3, keySize*0.09)`；按下 `depth = 0`（两层重合，月牙消失）。
+- 整个键帽被 `.clipShape` 裁成圆角矩形，外层描边不变。
+- **外投影只在"关闭立体效果"时保留**：开启立体效果时 `shadow.opacity = 0`，否则投影从底边往下投 3px 会盖住月牙（浅色背景下尤其明显）。
+- 方块外框尺寸和位置**始终不变**，效果全在内部，不影响相邻键帽。
+- 动画 `.easeOut(duration: 0.07)`；松开后 `pressedKeyCodes` 移除该键 → 立刻弹起，同时按 `releaseDuration` 保留显示。
+
+> 历史坑：最初用 `background(alignment:.bottom)` 画一条 `frame(height:)` 的亮色矩形，圆角与键帽不匹配，看起来像"等宽伸出圆角边界的棍子"。
+> 正确做法是上面这种"两层完整圆角矩形，上层矮 depth"的 inset 月牙。
+
 ### 8.4 ContentView
 - 大 ViewBuilder 拆分为多个 `var xxxSection`，生命周期逻辑放到 `SettingsLifecycleModifier` / `PermissionAlertModifier`。
 - 统一 `pushOverlayUpdate()` / `syncModelWithConfiguration()` / `prepareStageCharacterLimit()`。

@@ -45,6 +45,7 @@ struct ContentView: View {
     @AppStorage("overlay.displayStyle") private var displayStyleRawValue = KeyDisplayStyle.keycaps.rawValue
     @AppStorage("overlay.fallbackFontFamily") private var fallbackFontFamily = "PingFang SC"
     @AppStorage("overlay.collapseRepeatedKeys") private var collapseRepeatedKeys = true
+    @AppStorage("overlay.keycapPressEffect") private var keycapPressEffect = true
     @AppStorage("app.interfaceLanguage") private var interfaceLanguageRawValue = InterfaceLanguage.system.rawValue
 #endif
 
@@ -75,7 +76,8 @@ struct ContentView: View {
             characterMode: KeyCharacterMode(rawValue: characterModeRawValue) ?? .uppercase,
             displayStyle: KeyDisplayStyle(rawValue: displayStyleRawValue) ?? .keycaps,
             fallbackFontFamily: fallbackFontFamily,
-            collapseRepeatedKeys: collapseRepeatedKeys
+            collapseRepeatedKeys: collapseRepeatedKeys,
+            keycapPressEffect: keycapPressEffect
         )
     }
 
@@ -472,7 +474,7 @@ struct ContentView: View {
             settingSlider(
                 "松开后显示",
                 value: $releaseDuration,
-                range: 0...2,
+                range: 0...5,
                 valueLabel: String(
                     format: String(localized: "%.1f 秒", locale: interfaceLanguage.locale),
                     locale: interfaceLanguage.locale,
@@ -480,6 +482,14 @@ struct ContentView: View {
                 ),
                 step: 0.1
             )
+            VStack(alignment: .leading, spacing: 4) {
+                Toggle("按下时的立体效果", isOn: $keycapPressEffect)
+                    .toggleStyle(.switch)
+                    .font(.subheadline)
+                Text("键帽底部带一层亮色侧壁、字符略偏上；按下时侧壁收拢、字符回到正中")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             .padding(16)
             .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
         }

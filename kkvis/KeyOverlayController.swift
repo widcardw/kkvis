@@ -27,7 +27,8 @@ private final class KeyOverlayPresentation {
         characterMode: .uppercase,
         displayStyle: .keycaps,
         fallbackFontFamily: "PingFang SC",
-        collapseRepeatedKeys: true
+        collapseRepeatedKeys: true,
+        keycapPressEffect: true
     )
 
     var visibleKeys: [DisplayedKey] {
@@ -234,8 +235,12 @@ private struct KeyOverlayView: View {
             } else {
                 let visibleKeys = presentation.visibleKeys
                 let panelSize = KeyOverlayLayout.size(for: visibleKeys, configuration: configuration)
-                KeycapsOverlayView(keys: visibleKeys, configuration: configuration)
-                    .frame(width: panelSize.width, height: panelSize.height, alignment: .center)
+                KeycapsOverlayView(
+                    keys: visibleKeys,
+                    pressedKeyCodes: presentation.pressedKeyCodes,
+                    configuration: configuration
+                )
+                .frame(width: panelSize.width, height: panelSize.height, alignment: .center)
             }
         }
         .background(.clear)
