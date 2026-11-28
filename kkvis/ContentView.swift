@@ -589,8 +589,9 @@ struct ContentView: View {
                     .frame(width: 104, alignment: .leading)
                 Picker("显示屏幕", selection: $screenTargetRawValue) {
                     Text("跟随鼠标所在屏幕").tag(OverlayScreenTarget.followMouse.storageValue)
-                    ForEach(NSScreen.screens, id: \.localizedName) { screen in
-                        Text(screenDisplayName(screen)).tag(screen.localizedName)
+                    ForEach(Array(NSScreen.screens.enumerated()), id: \.element.displayID) { index, screen in
+                        Text(screenDisplayName(screen, ordinal: index + 1))
+                            .tag(OverlayScreenTarget.screen(displayID: screen.displayID).storageValue)
                     }
                 }
                 .pickerStyle(.menu)
@@ -602,13 +603,13 @@ struct ContentView: View {
         }
     }
 
-    private func screenDisplayName(_ screen: NSScreen) -> String {
-        let name = screen.localizedName
-        // "主显示器"定义为原点在 (0,0) 的那块屏，与 KeyOverlayLayout.resolveScreen 的 fallback 保持一致。
+    /// 屏幕展示名：统一用「显示器 N」，避免系统语言的硬件名混入。
+    /// 主显示器（原点在 (0,0)，与 resolveScreen 的 fallback 一致）额外标注。
+    private func screenDisplayName(_ screen: NSScreen, ordinal: Int) -> String {
         if screen.frame.origin == .zero {
-            return String(localized: "\(name)（主屏幕）")
+            return String(localized: "显示器 \(ordinal)（主屏幕）")
         }
-        return name
+        return String(localized: "显示器 \(ordinal)")
     }
 
     var disclaimerSection: some View {

@@ -29,13 +29,14 @@ enum KeyOverlayLayout {
                 return hit
             }
             return mainScreen
-        case .screen(let name):
-            if let matched = screens.first(where: { $0.localizedName == name }) {
+        case .screen(let id):
+            if let matched = screens.first(where: { $0.displayID == id }) {
                 return matched
             }
             return mainScreen
         }
     }
+
 
     static func maximumOverlayWidth(configuration: KeyOverlayConfiguration) -> CGFloat {
         let screen = resolveScreen(target: configuration.screenTarget)
@@ -221,4 +222,11 @@ enum KeyOverlayLayout {
         configuration.keyPadding + 3
     }
 }
+extension NSScreen {
+    /// 屏幕的唯一显示标识（`CGDirectDisplayID`）。
+    var displayID: UInt32 {
+        (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
+    }
+}
+
 #endif

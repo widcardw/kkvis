@@ -86,10 +86,12 @@
 "显示屏幕" = "Display";
 "跟随鼠标所在屏幕" = "Follow the screen under the mouse";
 "跟随鼠标时，鼠标在哪块屏幕按键就显示在哪块；若所选屏幕已断开则回退主显示器" = "When following the mouse, keys appear on the screen under the pointer; if the chosen display is disconnected it falls back to the main display";
-"%@（主屏幕）" = "%@ (Main display)";
 
 "开始捕获按键" = "Start capturing keys";
 "停止捕获按键" = "Stop capturing keys";
 "显示主界面" = "Show main window";
 "退出" = "Quit";
 "选择相对屏幕可用区域的位置，并指定显示在哪块屏幕" = "Choose a position relative to the screen's usable area, and pick which display to show on";
+
+"显示器 %@" = "Display %@";
+"显示器 %@（主屏幕）" = "Display %@ (Main)";

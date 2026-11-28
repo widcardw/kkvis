@@ -98,24 +98,27 @@ enum KeyDisplayStyle: String, CaseIterable, Identifiable {
 enum OverlayScreenTarget: Equatable {
     /// 跟随鼠标所在屏幕（找不到时回退主显示器）。
     case followMouse
-    /// 固定在指定屏幕（按 localizedName 标识）。
-    case screen(name: String)
+    /// 固定在指定屏幕（按 CGDirectDisplayID 标识，唯一且稳定）。
+    case screen(displayID: UInt32)
 
     /// 用于 @AppStorage 的字符串编码。
     /// - `"followMouse"` 表示跟随鼠标
-    /// - 其它值视为屏幕名
+    /// - 其它值为 displayID 的十进制字符串
     var storageValue: String {
         switch self {
         case .followMouse: "followMouse"
-        case .screen(let name): name
+        case .screen(let id): String(id)
         }
     }
 
     init(storageValue: String) {
         if storageValue.isEmpty || storageValue == "followMouse" {
             self = .followMouse
+        } else if let id = UInt32(storageValue) {
+            self = .screen(displayID: id)
         } else {
-            self = .screen(name: storageValue)
+            // 非法/旧格式值 → 回退跟随鼠标
+            self = .followMouse
         }
     }
 }
