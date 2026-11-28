@@ -1,11 +1,12 @@
 name: Build
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  # 只在发布 Release 时构建一次并挂载附件。
+  # 日常 push / PR / 打 tag 都不触发，避免频繁占用 CI。
   release:
     types: [published]
+  # 需要在 Actions 页面手动跑一次构建时用（不做任何上传）。
+  workflow_dispatch:
 
 permissions:
   contents: write

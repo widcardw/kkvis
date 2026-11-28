@@ -55,6 +55,10 @@ xcodebuild -project kkvis.xcodeproj -scheme kkvis \
   -configuration Debug -destination 'platform=macOS' build
 ```
 
+## 发布
+
+在 GitHub 上创建 Release（基于新 tag）时，Actions 会自动构建 Release 版本、打 ad-hoc 签名并上传 zip 到该 Release。日常 push / PR 不会触发构建。
+
 ## 隐私
 
 KKvis 通过 `CGEventTap` 以 `.listenOnly` 模式监听按键事件，仅用于在屏幕上绘制按键显示。所有显示内容仅存在于内存中，不会被写入磁盘或上传。
