@@ -61,6 +61,7 @@ final class KeyOverlayController {
     @ObservationIgnored private var panel: NSPanel?
     @ObservationIgnored private var presentation = KeyOverlayPresentation()
     @ObservationIgnored private var pendingUpdateTask: Task<Void, Never>?
+    @ObservationIgnored private var defaultsObserver: NSObjectProtocol?
     /// 强引用：订阅链不能因为窗口销毁而断掉。
     /// controller 由 App 持有，与 model 同生命周期，不会循环释放。
     @ObservationIgnored private var observedModel: KeyDisplayModel?
@@ -70,6 +71,42 @@ final class KeyOverlayController {
         guard observedModel !== model else { return }
         observedModel = model
         observeModelChanges()
+        observeDefaultsChanges()
+    }
+
+    /// 设置项变更（@AppStorage 写入 UserDefaults）时刷新浮层。
+    /// 这样即使设置窗口关闭也不影响浮层使用最新配置。
+    private func observeDefaultsChanges() {
+        guard defaultsObserver == nil else { return }
+        defaultsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.refreshFromDefaults()
+            }
+        }
+    }
+
+    private func refreshFromDefaults() {
+        guard let model = observedModel else { return }
+        var configuration = KeyOverlayConfiguration.load()
+        // UserDefaults 是显示模式的权威来源（托盘与设置界面都写它），
+        // 这里把它同步回 model，保证逻辑层与渲染层一致。
+        if configuration.displayStyle != model.displayStyle {
+            model.setDisplayStyle(configuration.displayStyle)
+        }
+        configuration.displayStyle = model.displayStyle
+        scheduleUpdate(
+            keys: model.displayedKeys,
+            groups: model.groups,
+            pressedKeyCodes: model.pressedKeyCodes,
+            stageHasFilled: model.stageHasFilled,
+            stageIsHidden: model.stageIsHidden,
+            configuration: configuration,
+            force: true
+        )
     }
 
     private func observeModelChanges() {
@@ -80,17 +117,25 @@ final class KeyOverlayController {
             _ = model.pressedKeyCodes
             _ = model.stageHasFilled
             _ = model.stageIsHidden
+            // 必须一起追踪 displayStyle：切换显示模式时上面几个值可能都不变，
+            // 漏掉它会导致浮层继续按旧模式渲染。
+            _ = model.displayStyle
         } onChange: { [weak self] in
             DispatchQueue.main.async {
                 guard let self, let model = self.observedModel else { return }
+                // 先重新订阅，再推送。
                 self.observeModelChanges()
+                // 直接从 UserDefaults 取最新配置，不依赖设置窗口是否存活。
+                var configuration = KeyOverlayConfiguration.load()
+                configuration.displayStyle = model.displayStyle
                 self.scheduleUpdate(
                     keys: model.displayedKeys,
                     groups: model.groups,
                     pressedKeyCodes: model.pressedKeyCodes,
                     stageHasFilled: model.stageHasFilled,
                     stageIsHidden: model.stageIsHidden,
-                    configuration: self.presentation.configuration
+                    configuration: configuration,
+                    force: true
                 )
             }
         }
@@ -102,9 +147,23 @@ final class KeyOverlayController {
         pressedKeyCodes: [UInt16],
         stageHasFilled: Bool,
         stageIsHidden: Bool,
-        configuration: KeyOverlayConfiguration
+        configuration: KeyOverlayConfiguration,
+        force: Bool = false
     ) {
         pendingUpdateTask?.cancel()
+        if force {
+            // 模式切换等需要立刻生效的场景，跳过 16ms 节流。
+            pendingUpdateTask = nil
+            update(
+                keys: keys,
+                groups: groups,
+                pressedKeyCodes: pressedKeyCodes,
+                stageHasFilled: stageHasFilled,
+                stageIsHidden: stageIsHidden,
+                configuration: configuration
+            )
+            return
+        }
         pendingUpdateTask = Task { @MainActor [weak self] in
             do {
                 try await Task.sleep(nanoseconds: 16_000_000)

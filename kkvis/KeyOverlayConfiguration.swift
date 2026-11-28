@@ -203,4 +203,48 @@ struct KeyOverlayConfiguration: Equatable {
     /// 浮层显示目标屏幕。
     var screenTarget: OverlayScreenTarget
 }
+
+extension KeyOverlayConfiguration {
+    /// 从 UserDefaults（与 @AppStorage 同一批键）读取当前配置。
+    /// 浮层据此渲染，不依赖设置窗口是否打开过。
+    static func load(from defaults: UserDefaults = .standard) -> KeyOverlayConfiguration {
+        func number(_ key: String, _ fallback: Double) -> Double {
+            defaults.object(forKey: key) as? Double ?? fallback
+        }
+        func flag(_ key: String, _ fallback: Bool) -> Bool {
+            defaults.object(forKey: key) as? Bool ?? fallback
+        }
+        func text(_ key: String, _ fallback: String) -> String {
+            defaults.string(forKey: key) ?? fallback
+        }
+
+        var configuration = KeyOverlayConfiguration(
+            position: OverlayPosition(rawValue: text("overlay.position", OverlayPosition.bottomCenter.rawValue)) ?? .bottomCenter,
+            fontSize: number("overlay.keyFontSize", 20),
+            keyPadding: number("overlay.keyPadding", 8),
+            keycapSpacing: number("overlay.keycapSpacing", 6),
+            edgeMargin: number("overlay.edgeMargin", 36),
+            releaseDuration: number("overlay.releaseDuration", 0.5),
+            groupDuration: number("overlay.groupDuration", 1.5),
+            groupWidthRatioPercent: number("overlay.groupWidthRatioPercent", 40),
+            stageDuration: number("overlay.stageDuration", 2),
+            stageMaxCharacters: Int(number("overlay.stageMaxCharacters", 12)),
+            stageWidth: number("overlay.stageWidth", Double(KeyOverlayLayout.defaultStageWidth)),
+            stageIdleHideDuration: number("overlay.stageIdleHideDuration", 60),
+            characterMode: KeyCharacterMode(rawValue: text("overlay.characterMode", KeyCharacterMode.uppercase.rawValue)) ?? .uppercase,
+            displayStyle: KeyDisplayStyle(rawValue: text("overlay.displayStyle", KeyDisplayStyle.keycaps.rawValue)) ?? .keycaps,
+            fallbackFontFamily: text("overlay.fallbackFontFamily", "PingFang SC"),
+            collapseRepeatedKeys: flag("overlay.collapseRepeatedKeys", true),
+            keycapPressEffect: flag("overlay.keycapPressEffect", true),
+            keycapTheme: KeycapTheme(rawValue: text("overlay.keycapTheme", KeycapTheme.dark.rawValue)) ?? .dark,
+            screenTarget: OverlayScreenTarget(storageValue: text("overlay.screenTarget", OverlayScreenTarget.followMouse.storageValue))
+        )
+        configuration.stageMaxCharacters = min(max(configuration.stageMaxCharacters, 1), 100)
+        configuration.stageWidth = min(
+            max(configuration.stageWidth, KeyOverlayLayout.minimumStageWidth),
+            KeyOverlayLayout.maximumStageWidth
+        )
+        return configuration
+    }
+}
 #endif
