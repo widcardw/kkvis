@@ -215,7 +215,8 @@ final class KeyOverlayController {
             return
         }
 
-        let panel = makePanelIfNeeded()
+        // 启动早期（NSApplication 尚未就绪）不创建面板，直接跳过本次更新。
+        guard let panel = makePanelIfNeeded() else { return }
         let panelSize: NSSize
         if configuration.displayStyle == .grouped {
             panelSize = KeyOverlayLayout.size(forGroups: visibleGroups, configuration: configuration)
@@ -273,7 +274,18 @@ final class KeyOverlayController {
         panel.setFrameOrigin(NSPoint(x: x, y: y))
     }
 
-    private func makePanelIfNeeded() -> NSPanel {
+    /// 是否已允许创建 NSPanel。
+    /// NSPanel 依赖 NSApplication 单例；在 App.init / 启动早期创建会触发
+    /// "More than one NSApplication instance was created" 警告。
+    /// 因此推迟到 applicationDidFinishLaunching 之后的首次更新。
+    @ObservationIgnored private var canCreatePanel = false
+
+    func allowPanelCreation() {
+        canCreatePanel = true
+    }
+
+    private func makePanelIfNeeded() -> NSPanel? {
+        guard canCreatePanel else { return nil }
         if let panel {
             return panel
         }

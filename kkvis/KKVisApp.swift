@@ -15,6 +15,8 @@ import SwiftUI
         let controller = KeyOverlayController()
         // 在 App 启动时就建立"模型变化 → 浮层更新"的订阅，
         // 不依赖设置窗口是否打开（关窗后浮层仍需响应按键）。
+        // 注意：此时不创建 NSPanel（NSApplication 单例尚未就绪），
+        // 面板创建由 AppDelegate 在 applicationDidFinishLaunching 后放行。
         controller.observe(model: model)
         _keyDisplayModel = State(initialValue: model)
         _keyOverlayController = State(initialValue: controller)
@@ -27,7 +29,11 @@ import SwiftUI
         // 反复从菜单栏打开也只会聚焦已有窗口，不会新建。
         Window("KKvis", id: "main") {
             ContentView(model: keyDisplayModel, overlayController: keyOverlayController)
-                .onAppear(perform: ensureStatusBar)
+                .onAppear {
+                    ensureStatusBar()
+                    // 视图出现时 NSApplication 必然已就绪，放行面板创建。
+                    keyOverlayController.allowPanelCreation()
+                }
         }
         .windowResizability(.contentSize)
         .defaultSize(width: 680, height: 700)
@@ -60,6 +66,9 @@ import AppKit
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// 由 App 注入：启动完成后才允许创建浮层 NSPanel。
+    var onReady: (() -> Void)?
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         // 关闭主窗口后 App 继续驻留菜单栏。
         // 浮层更新订阅已移到 App 启动时建立（见 KKVisApp.init），
@@ -68,6 +77,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // NSApplication 单例已就绪：允许创建浮层面板，并推送一次当前状态。
+        onReady?()
         disableFullScreen(for: nil)
         // SwiftUI 可能稍后才建好菜单/窗口，分几个时机补一次。
         removeFullScreenMenuItem()

@@ -112,6 +112,9 @@
 - **订阅必须包含 `displayStyle`**：切换显示模式时 `displayedKeys`/`groups` 等可能都不变，漏追踪它会导致浮层继续按旧模式渲染（曾出现"切到分组/Stage 仍按 keycaps 显示"）。
 - **配置从 UserDefaults 读取**：`KeyOverlayConfiguration.load()` 读取与 `@AppStorage` 同一批键；`KeyOverlayController` 监听 `UserDefaults.didChangeNotification` 刷新浮层，因此配置不依赖设置窗口是否打开。UserDefaults 是显示模式的权威来源，`refreshFromDefaults()` 会把它同步回 `model.setDisplayStyle`（托盘改模式时窗口可能没开）。
 - 模式/配置切换用 `scheduleUpdate(..., force: true)` 跳过 16ms 节流，立即生效。
+- **NSPanel 不能在 App.init 阶段创建**：`NSApplication` 单例此时尚未就绪，创建 `NSPanel` 会触发
+  `More than one NSApplication instance was created` 警告。用 `KeyOverlayController.allowPanelCreation()`
+  门控，`makePanelIfNeeded()` 在未放行时返回 nil（`update()` 直接跳过），放行时机为窗口 `onAppear`。
 - `observedModel` 用**强引用**（不用 weak）：否则窗口销毁后 model 被释放，订阅链断开。
 - 关闭设置窗口 → 隐藏而非销毁：`AppDelegate.installCloseToHide` 用 `WindowDelegateProxy` 转发原 delegate 并拦截 `windowShouldClose`，返回 false + `orderOut`。
 - `KeyOverlayController` 在设置窗口首次出现时订阅 `KeyDisplayModel` 的状态变化；浮层刷新不依赖设置窗口持续打开。
