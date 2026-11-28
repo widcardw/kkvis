@@ -62,6 +62,8 @@ final class KeyOverlayController {
     @ObservationIgnored private var presentation = KeyOverlayPresentation()
     @ObservationIgnored private var pendingUpdateTask: Task<Void, Never>?
     @ObservationIgnored private var defaultsObserver: NSObjectProtocol?
+    /// 上次应用的配置，用于过滤无关的 UserDefaults 变更。
+    @ObservationIgnored private var lastLoadedConfiguration: KeyOverlayConfiguration?
     /// 强引用：订阅链不能因为窗口销毁而断掉。
     /// controller 由 App 持有，与 model 同生命周期，不会循环释放。
     @ObservationIgnored private var observedModel: KeyDisplayModel?
@@ -84,14 +86,23 @@ final class KeyOverlayController {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.refreshFromDefaults()
+                self?.refreshFromDefaultsIfConfigurationChanged()
             }
         }
     }
 
-    private func refreshFromDefaults() {
+    /// UserDefaults 的通知也会被系统写入（窗口 frame 等）频繁触发，
+    /// 这里比对配置签名，只有真正相关的键变化才刷新浮层。
+    private func refreshFromDefaultsIfConfigurationChanged() {
+        let configuration = KeyOverlayConfiguration.load()
+        guard configuration != lastLoadedConfiguration else { return }
+        lastLoadedConfiguration = configuration
+        applyConfiguration(configuration)
+    }
+
+    private func applyConfiguration(_ loaded: KeyOverlayConfiguration) {
         guard let model = observedModel else { return }
-        var configuration = KeyOverlayConfiguration.load()
+        var configuration = loaded
         // UserDefaults 是显示模式的权威来源（托盘与设置界面都写它），
         // 这里把它同步回 model，保证逻辑层与渲染层一致。
         if configuration.displayStyle != model.displayStyle {
@@ -127,6 +138,7 @@ final class KeyOverlayController {
                 self.observeModelChanges()
                 // 直接从 UserDefaults 取最新配置，不依赖设置窗口是否存活。
                 var configuration = KeyOverlayConfiguration.load()
+                self.lastLoadedConfiguration = configuration
                 configuration.displayStyle = model.displayStyle
                 self.scheduleUpdate(
                     keys: model.displayedKeys,

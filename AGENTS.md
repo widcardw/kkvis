@@ -129,7 +129,9 @@
 - grouped 宽度缓存 `groupWidthCache: [UUID: CGFloat]`：按键时用「缓存宽度 + 新键宽度 + 间距」估算，追加后重测一次写回。失效：字符模式 / 字体 / 模式切换 / 停止监听 / 气泡过期。
 - `KeyOverlayFont.badgeNSFont(size:weight:)`：`×N` 徽章字体走缓存。
 - 字体缓存有上限 `maxCacheEntries = 32`：拖动字号滑杆会产生大量组合，超过即清空重建。
-- 内存基线：Release 常驻约 50MB（phys_footprint，峰值 ~74MB），几乎全是 SwiftUI/AppKit 运行时开销；实测长时间运行与频繁操作不增长，无泄漏。
+- 内存基线：Release 常驻约 50MB（phys_footprint，峰值 ~74MB），几乎全是 SwiftUI/AppKit 运行时开销；实测长时间运行与频繁操作不增长，无泄漏。未创建浮层面板时约 10MB。
+- **UserDefaults 通知需过滤**：`didChangeNotification` 也会因系统写入（窗口 frame 等）触发，`refreshFromDefaultsIfConfigurationChanged()` 比对配置签名后才刷新，避免无谓的强制重绘。
+- 实测空闲 CPU 0.0–0.1%，Energy Impact Low。
 - 面板更新节流 16ms。
 
 ---
