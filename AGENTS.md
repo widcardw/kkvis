@@ -276,6 +276,15 @@
 - **菜单栏图标随捕获状态变化**：捕获中 `keyboard`，停止时 `keyboard.badge.ellipsis` 且 `appearsDisabled = true`（变淡）。用 `withObservationTracking` 追踪 `model.isMonitoring`，变化后重新订阅一次（one-shot 语义）。均为 template image，自动适配深浅色菜单栏。
 - Dock 图标不随状态变化（`.icon` 是构建期资源，运行时不做动态切换）。
 
+### 多显示器
+- 配置项 `overlay.screenTarget`（`OverlayScreenTarget`：`.followMouse` / `.screen(name:)`），默认 `.followMouse`。
+- 统一入口 `KeyOverlayLayout.resolveScreen(target:mouseLocation:)`：
+  - `.followMouse` → `NSEvent.mouseLocation` 命中的屏幕；未命中回退主显示器（`frame.origin == .zero`）。
+  - `.screen(name)` → 按 `localizedName` 匹配；屏幕已断开回退主显示器。
+- `maximumOverlayWidth` / `groupedMaxWidth` / `size(forGroups:)` / `KeyOverlayController.position` 均基于解析结果，不再写死主屏。
+- 用鼠标所在屏而非其它 App 的窗口所在屏：无需额外权限，且"在哪操作就在哪显示"符合直觉。
+- `KeyDisplayModel.screenTarget` 会清 `groupWidthCache`（换屏后气泡宽度阈值需按新屏重算）。
+
 ### 单例约束（重要）
 - **主窗口必须唯一**：用 `Window("按键可视化", id: "main")` 而非 `WindowGroup`；`WindowGroup` 每次 `openWindow` 可能新建窗口。同时去掉 `⌘N`（`CommandGroup(replacing: .newItem)`）。
 - 菜单栏"显示主界面"先查找已有主窗口（`NSApp.windows` 中 `canBecomeMain && !is NSPanel`）并聚焦/还原，找不到才 `openWindow`。

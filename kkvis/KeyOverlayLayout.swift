@@ -13,8 +13,32 @@ enum KeyOverlayLayout {
         width - stageHorizontalPadding * 2
     }
 
+    /// 解析浮层应显示在哪块屏幕上。
+    /// - `followMouse`：鼠标所在屏幕；找不到（鼠标不在任何屏上）时回退主显示器。
+    /// - `screen(name:)`：按名字匹配；该屏已断开时回退主显示器。
+    static func resolveScreen(
+        target: OverlayScreenTarget,
+        mouseLocation: NSPoint = NSEvent.mouseLocation
+    ) -> NSScreen? {
+        let screens = NSScreen.screens
+        let mainScreen = screens.first(where: { $0.frame.origin == .zero }) ?? screens.first
+
+        switch target {
+        case .followMouse:
+            if let hit = screens.first(where: { $0.frame.contains(mouseLocation) }) {
+                return hit
+            }
+            return mainScreen
+        case .screen(let name):
+            if let matched = screens.first(where: { $0.localizedName == name }) {
+                return matched
+            }
+            return mainScreen
+        }
+    }
+
     static func maximumOverlayWidth(configuration: KeyOverlayConfiguration) -> CGFloat {
-        let screen = NSScreen.screens.first(where: { $0.frame.origin == .zero }) ?? NSScreen.screens.first
+        let screen = resolveScreen(target: configuration.screenTarget)
         guard let screen else { return 800 }
         return max(120, screen.visibleFrame.width - configuration.edgeMargin * 2)
     }
@@ -96,7 +120,8 @@ enum KeyOverlayLayout {
                 ratioPercent: configuration.groupWidthRatioPercent,
                 fontSize: configuration.fontSize,
                 characterMode: configuration.characterMode,
-                fallbackFontFamily: configuration.fallbackFontFamily
+                fallbackFontFamily: configuration.fallbackFontFamily,
+                screenTarget: configuration.screenTarget
             )
         )
 
@@ -147,9 +172,10 @@ enum KeyOverlayLayout {
         ratioPercent: Double,
         fontSize: CGFloat,
         characterMode: KeyCharacterMode,
-        fallbackFontFamily: String
+        fallbackFontFamily: String,
+        screenTarget: OverlayScreenTarget = .followMouse
     ) -> CGFloat {
-        let screen = NSScreen.screens.first(where: { $0.frame.origin == .zero }) ?? NSScreen.screens.first
+        let screen = resolveScreen(target: screenTarget)
         let screenWidth = screen?.visibleFrame.width ?? 1440
         let ratio = min(max(ratioPercent, 20), 100) / 100
         return screenWidth * ratio

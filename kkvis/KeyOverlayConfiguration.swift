@@ -94,6 +94,32 @@ enum KeyDisplayStyle: String, CaseIterable, Identifiable {
     }
 }
 
+/// 浮层显示在哪块屏幕上。
+enum OverlayScreenTarget: Equatable {
+    /// 跟随鼠标所在屏幕（找不到时回退主显示器）。
+    case followMouse
+    /// 固定在指定屏幕（按 localizedName 标识）。
+    case screen(name: String)
+
+    /// 用于 @AppStorage 的字符串编码。
+    /// - `"followMouse"` 表示跟随鼠标
+    /// - 其它值视为屏幕名
+    var storageValue: String {
+        switch self {
+        case .followMouse: "followMouse"
+        case .screen(let name): name
+        }
+    }
+
+    init(storageValue: String) {
+        if storageValue.isEmpty || storageValue == "followMouse" {
+            self = .followMouse
+        } else {
+            self = .screen(name: storageValue)
+        }
+    }
+}
+
 /// keycaps 模式的键帽配色主题（深色 / 浅色）。
 enum KeycapTheme: String, CaseIterable, Identifiable {
     case dark
@@ -171,5 +197,7 @@ struct KeyOverlayConfiguration: Equatable {
     var keycapPressEffect: Bool
     /// keycaps 模式的键帽配色主题。
     var keycapTheme: KeycapTheme
+    /// 浮层显示目标屏幕。
+    var screenTarget: OverlayScreenTarget
 }
 #endif

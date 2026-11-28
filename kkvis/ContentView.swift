@@ -48,6 +48,7 @@ struct ContentView: View {
     @AppStorage("overlay.collapseRepeatedKeys") private var collapseRepeatedKeys = true
     @AppStorage("overlay.keycapPressEffect") private var keycapPressEffect = true
     @AppStorage("overlay.keycapTheme") private var keycapThemeRawValue = KeycapTheme.dark.rawValue
+    @AppStorage("overlay.screenTarget") private var screenTargetRawValue = OverlayScreenTarget.followMouse.storageValue
     @AppStorage("app.interfaceLanguage") private var interfaceLanguageRawValue = InterfaceLanguage.system.rawValue
 #endif
 
@@ -80,7 +81,8 @@ struct ContentView: View {
             fallbackFontFamily: fallbackFontFamily,
             collapseRepeatedKeys: collapseRepeatedKeys,
             keycapPressEffect: keycapPressEffect,
-            keycapTheme: KeycapTheme(rawValue: keycapThemeRawValue) ?? .dark
+            keycapTheme: KeycapTheme(rawValue: keycapThemeRawValue) ?? .dark,
+            screenTarget: OverlayScreenTarget(storageValue: screenTargetRawValue)
         )
     }
 
@@ -146,6 +148,7 @@ struct ContentView: View {
         model.setGroupDuration(overlayConfiguration.groupDuration)
         model.setGroupWidthRatioPercent(overlayConfiguration.groupWidthRatioPercent)
         model.setCollapseRepeatedKeys(overlayConfiguration.collapseRepeatedKeys)
+        model.setScreenTarget(overlayConfiguration.screenTarget)
         model.setStageDuration(overlayConfiguration.stageDuration)
         model.setStageIdleHideDuration(overlayConfiguration.stageIdleHideDuration)
         model.setStageMaxCharacters(overlayConfiguration.stageMaxCharacters)
@@ -518,7 +521,7 @@ struct ContentView: View {
 
     var positionSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            sectionHeading("显示位置", subtitle: "选择相对主屏幕可用区域的位置")
+            sectionHeading("显示位置", subtitle: "选择相对屏幕可用区域的位置，并指定显示在哪块屏幕")
 
             HStack(spacing: 18) {
                 LazyVGrid(
@@ -570,7 +573,42 @@ struct ContentView: View {
             }
             .padding(16)
             .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
+
+            screenTargetRow
+                .padding(16)
+                .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
         }
+    }
+
+    /// 显示屏幕选择：跟随鼠标 / 指定某块显示器。
+    var screenTargetRow: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                Text("显示屏幕")
+                    .font(.subheadline)
+                    .frame(width: 104, alignment: .leading)
+                Picker("显示屏幕", selection: $screenTargetRawValue) {
+                    Text("跟随鼠标所在屏幕").tag(OverlayScreenTarget.followMouse.storageValue)
+                    ForEach(NSScreen.screens, id: \.localizedName) { screen in
+                        Text(screenDisplayName(screen)).tag(screen.localizedName)
+                    }
+                }
+                .pickerStyle(.menu)
+                Spacer(minLength: 0)
+            }
+            Text("跟随鼠标时，鼠标在哪块屏幕按键就显示在哪块；若所选屏幕已断开则回退主显示器")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func screenDisplayName(_ screen: NSScreen) -> String {
+        let name = screen.localizedName
+        // "主显示器"定义为原点在 (0,0) 的那块屏，与 KeyOverlayLayout.resolveScreen 的 fallback 保持一致。
+        if screen.frame.origin == .zero {
+            return String(localized: "\(name)（主屏幕）")
+        }
+        return name
     }
 
     var disclaimerSection: some View {

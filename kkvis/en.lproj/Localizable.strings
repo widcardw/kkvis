@@ -69,3 +69,27 @@
 "跟随 Modifier" = "Follow Modifier";
 "独立键帽" = "Individual keycaps";
 "%.1f 秒" = "%.1f sec";
+
+"键帽配色" = "Keycap theme";
+"深色" = "Dark";
+"浅色" = "Light";
+"按下时的立体效果" = "Pressed key depth effect";
+"键帽底部带一层亮色侧壁、字符略偏上；按下时侧壁收拢、字符回到正中" = "A lighter sidewall sits at the keycap's bottom edge and the character is slightly raised; pressing collapses the sidewall and centers the character";
+"重复按键折叠为 ×N" = "Collapse repeated keys as ×N";
+"关闭后连续重复的按键会逐个独立显示（A A A），而不是 A×3" = "When off, consecutive repeated keys are shown individually (A A A) instead of A×3";
+"分组气泡" = "Grouped bubbles";
+"按键累积成一整行，超出宽度后新气泡从下方出现，旧气泡上浮；停止输入后停留一段时间再淡出" = "Keys accumulate into one line; once it exceeds the width a new bubble appears below while older ones rise, and bubbles fade out after you stop typing";
+"停留时长" = "Bubble lifetime";
+"停止输入后，气泡保留多久再淡出（持续输入会不断续期）" = "How long a bubble stays after you stop typing (typing keeps renewing it)";
+"最大宽度" = "Maximum width";
+"气泡达到屏幕可用宽度的百分比后换新气泡" = "Start a new bubble once it reaches this percentage of the usable screen width";
+"显示屏幕" = "Display";
+"跟随鼠标所在屏幕" = "Follow the screen under the mouse";
+"跟随鼠标时，鼠标在哪块屏幕按键就显示在哪块；若所选屏幕已断开则回退主显示器" = "When following the mouse, keys appear on the screen under the pointer; if the chosen display is disconnected it falls back to the main display";
+"%@（主屏幕）" = "%@ (Main display)";
+
+"开始捕获按键" = "Start capturing keys";
+"停止捕获按键" = "Stop capturing keys";
+"显示主界面" = "Show main window";
+"退出" = "Quit";
+"选择相对屏幕可用区域的位置，并指定显示在哪块屏幕" = "Choose a position relative to the screen's usable area, and pick which display to show on";

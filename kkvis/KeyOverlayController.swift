@@ -29,7 +29,8 @@ private final class KeyOverlayPresentation {
         fallbackFontFamily: "PingFang SC",
         collapseRepeatedKeys: true,
         keycapPressEffect: true,
-        keycapTheme: .dark
+        keycapTheme: .dark,
+        screenTarget: .followMouse
     )
 
     var visibleKeys: [DisplayedKey] {
@@ -134,7 +135,7 @@ final class KeyOverlayController {
             panel.setContentSize(panelSize)
         }
 
-        if let screen = NSScreen.screens.first(where: { $0.frame.origin == .zero }) ?? NSScreen.screens.first {
+        if let screen = KeyOverlayLayout.resolveScreen(target: configuration.screenTarget) {
             position(panel, on: screen, configuration: configuration)
             // 分组气泡从上往下增长，为保持"新气泡出现在下方、旧气泡上浮"的稳定观感，
             // 高度变化时固定底边，让面板向上生长。

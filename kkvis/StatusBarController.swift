@@ -73,7 +73,7 @@ final class StatusBarController {
 
         // 捕获开关
         let captureItem = NSMenuItem(
-            title: model.isMonitoring ? "停止捕获按键" : "开始捕获按键",
+            title: model.isMonitoring ? String(localized: "停止捕获按键") : String(localized: "开始捕获按键"),
             action: #selector(toggleCapture),
             keyEquivalent: ""
         )
@@ -83,7 +83,7 @@ final class StatusBarController {
         menu.addItem(.separator())
 
         // 显示模式（单选）
-        let styleHeader = NSMenuItem(title: "显示模式", action: nil, keyEquivalent: "")
+        let styleHeader = NSMenuItem(title: String(localized: "显示模式"), action: nil, keyEquivalent: "")
         styleHeader.isEnabled = false
         menu.addItem(styleHeader)
 
@@ -106,7 +106,7 @@ final class StatusBarController {
         menu.addItem(.separator())
 
         let openItem = NSMenuItem(
-            title: "显示主界面",
+            title: String(localized: "显示主界面"),
             action: #selector(showMainWindow),
             keyEquivalent: ""
         )
@@ -116,7 +116,7 @@ final class StatusBarController {
         menu.addItem(.separator())
 
         let quitItem = NSMenuItem(
-            title: "退出",
+            title: String(localized: "退出"),
             action: #selector(quit),
             keyEquivalent: "q"
         )

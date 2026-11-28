@@ -67,6 +67,7 @@ final class KeyDisplayModel {
     @ObservationIgnored private var groupDuration = 1.5
     @ObservationIgnored private var groupWidthRatioPercent = 40.0
     @ObservationIgnored private var collapseRepeatedKeys = true
+    @ObservationIgnored private var screenTarget = OverlayScreenTarget.followMouse
     @ObservationIgnored private var stageDuration = 2.0
     @ObservationIgnored private var stageLastActivityTime: TimeInterval?
     @ObservationIgnored private var stageLastInputTime: TimeInterval?
@@ -186,6 +187,12 @@ final class KeyDisplayModel {
     func setCollapseRepeatedKeys(_ collapse: Bool) {
         guard collapse != collapseRepeatedKeys else { return }
         collapseRepeatedKeys = collapse
+    }
+
+    func setScreenTarget(_ target: OverlayScreenTarget) {
+        guard target != screenTarget else { return }
+        screenTarget = target
+        groupWidthCache.removeAll()
     }
 
     func setStageDuration(_ duration: Double) {
@@ -389,7 +396,8 @@ final class KeyDisplayModel {
             ratioPercent: groupWidthRatioPercent,
             fontSize: stageFontSize,
             characterMode: characterMode,
-            fallbackFontFamily: stageFallbackFontFamily
+            fallbackFontFamily: stageFallbackFontFamily,
+            screenTarget: screenTarget
         )
         // 预留安全边距：SwiftUI 实际渲染可能略宽于 NSFont 测量值，
         // 用 92% 的阈值换泡，保证气泡渲染后不会贴边挤压。
