@@ -52,26 +52,68 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         disableFullScreen(for: nil)
-        // SwiftUI 可能稍后才创建窗口，监听窗口变化再补一次。
+        // SwiftUI 可能稍后才建好菜单/窗口，分几个时机补一次。
+        removeFullScreenMenuItem()
+        DispatchQueue.main.async { [weak self] in
+            self?.removeFullScreenMenuItem()
+            self?.disableFullScreen(for: nil)
+        }
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(handleWindowChange(_:)),
             name: NSWindow.didBecomeMainNotification,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleMenuChange(_:)),
+            name: NSMenu.didAddItemNotification,
+            object: nil
+        )
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        // 兜底：某些系统菜单会在切换 App 时重建。
+        removeFullScreenMenuItem()
     }
 
     @objc private func handleWindowChange(_ notification: Notification) {
         disableFullScreen(for: notification.object as? NSWindow)
     }
 
-    /// 设置页是固定尺寸的工具窗口，禁止进入全屏（避免绿色的全屏按钮和 ⌃⌘F）。
+    @objc private func handleMenuChange(_ notification: Notification) {
+        // 只处理主菜单树内的变化，避免递归过深。
+        guard let menu = notification.object as? NSMenu,
+              menu != NSApp.mainMenu else { return }
+        if menu.items.contains(where: { $0.action == #selector(NSWindow.toggleFullScreen(_:)) }) {
+            removeFullScreenMenuItem()
+        }
+    }
+
+    /// 设置页是固定尺寸的工具窗口，禁止进入全屏。
     private func disableFullScreen(for window: NSWindow?) {
         let targets = window.map { [$0] } ?? NSApp.windows
         for target in targets where !(target is NSPanel) {
-            target.collectionBehavior.remove(.fullScreenPrimary)
+            // 先清掉所有全屏相关位，再标记为不支持全屏。
+            target.collectionBehavior.remove([.fullScreenPrimary, .fullScreenAuxiliary])
             target.collectionBehavior.insert(.fullScreenNone)
             target.standardWindowButton(.zoomButton)?.isEnabled = false
+        }
+    }
+
+    /// 移除菜单栏「显示 > 进入全屏幕」项：仅设 collectionBehavior 不会隐藏该菜单项。
+    private func removeFullScreenMenuItem() {
+        removeFullScreenItems(in: NSApp.mainMenu)
+    }
+
+    private func removeFullScreenItems(in menu: NSMenu?) {
+        guard let menu else { return }
+        for item in menu.items.reversed() {
+            if item.action == #selector(NSWindow.toggleFullScreen(_:)) {
+                menu.removeItem(item)
+            } else if let submenu = item.submenu {
+                removeFullScreenItems(in: submenu)
+            }
         }
     }
 }
