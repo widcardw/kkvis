@@ -49,7 +49,19 @@ enum InterfaceLanguage: String, CaseIterable, Identifiable {
         let language = current
         let bundle = localizedBundle(for: language)
         // 纯文字 key：直接按 key 查表，缺失时回退 key 本身。
-        return bundle.localizedString(forKey: key, value: key, table: nil)
+        return localizedString(in: bundle, key: key)
+    }
+
+    private static func localizedString(in bundle: Bundle, key: String) -> String {
+        bundle.localizedString(forKey: key, value: key, table: nil)
+    }
+
+    /// 用当前界面语言按格式本地化，如 `localizedFormat("显示器 %d", 2)`。
+    /// 用于带参数的文案，避免依赖 `String(localized:)` 的查表行为。
+    static func localizedFormat(_ key: String, _ arguments: CVarArg...) -> String {
+        let bundle = localizedBundle(for: current)
+        let format = localizedString(in: bundle, key: key)
+        return String(format: format, locale: current.locale, arguments: arguments)
     }
 }
 #endif

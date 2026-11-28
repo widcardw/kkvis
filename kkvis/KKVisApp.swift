@@ -41,11 +41,38 @@ import SwiftUI
 }
 
 #if os(macOS)
+import AppKit
+
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         // 关闭主窗口后 App 继续驻留菜单栏。
         false
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        disableFullScreen(for: nil)
+        // SwiftUI 可能稍后才创建窗口，监听窗口变化再补一次。
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleWindowChange(_:)),
+            name: NSWindow.didBecomeMainNotification,
+            object: nil
+        )
+    }
+
+    @objc private func handleWindowChange(_ notification: Notification) {
+        disableFullScreen(for: notification.object as? NSWindow)
+    }
+
+    /// 设置页是固定尺寸的工具窗口，禁止进入全屏（避免绿色的全屏按钮和 ⌃⌘F）。
+    private func disableFullScreen(for window: NSWindow?) {
+        let targets = window.map { [$0] } ?? NSApp.windows
+        for target in targets where !(target is NSPanel) {
+            target.collectionBehavior.remove(.fullScreenPrimary)
+            target.collectionBehavior.insert(.fullScreenNone)
+            target.standardWindowButton(.zoomButton)?.isEnabled = false
+        }
     }
 }
 #endif

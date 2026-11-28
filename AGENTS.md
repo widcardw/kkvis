@@ -282,7 +282,8 @@
   - `.followMouse` → `NSEvent.mouseLocation` 命中的屏幕；未命中回退主显示器（`frame.origin == .zero`）。
   - `.screen(displayID)` → 按 `CGDirectDisplayID`（`NSScreen.displayID` 扩展）匹配；屏幕已断开回退主显示器。
 - 存储值：`followMouse` 或 displayID 十进制字符串；非法/旧值一律回退 `followMouse`。
-- **UI 展示**：`显示器 N · 硬件名`（主屏为 `显示器 N（主屏幕）· 硬件名`）。序号部分跟随 App 界面语言；硬件名沿用 `NSScreen.localizedName`（硬件事实，不翻译）。标识一律用 displayID，不用显示名。
+- **UI 展示**：字符串拼接 `显示器 N · 硬件名`（主屏为 `显示器 N（主屏幕）· 硬件名`）。序号用 `InterfaceLanguage.localizedFormat("显示器 %d", n)`，硬件名沿用 `NSScreen.localizedName` 原样拼接。标识一律用 displayID。
+  - 注意：`Text(String)` 不会二次本地化，`String(localized:locale:)` 也不会切换查表 —— 所以这类带参数的文案统一走 `InterfaceLanguage.localizedFormat` / `localized`（显式 bundle 查表）。
 - 本地化：`InterfaceLanguage`（`kkvis/InterfaceLanguage.swift`）统一承载语言选择。SwiftUI 侧靠 `.environment(\.locale:)`。
 - **AppKit 侧（托盘菜单等）必须用 `InterfaceLanguage.localized(_:)`**：它按当前语言显式 `Bundle(path: .lproj)` 查表。
   - 不能用 `String(localized:locale:)`：那个 `locale` 只影响数字/日期格式化，**不改变查哪张表**，查表始终跟系统语言 —— 这是"英文模式下托盘仍是中文"的根因。
@@ -291,6 +292,9 @@
 - `maximumOverlayWidth` / `groupedMaxWidth` / `size(forGroups:)` / `KeyOverlayController.position` 均基于解析结果，不再写死主屏。
 - 用鼠标所在屏而非其它 App 的窗口所在屏：无需额外权限，且"在哪操作就在哪显示"符合直觉。
 - `KeyDisplayModel.screenTarget` 会清 `groupWidthCache`（换屏后气泡宽度阈值需按新屏重算）。
+
+### 窗口行为
+- 主窗口禁止全屏：`AppDelegate.applicationDidFinishLaunching` 与 `NSWindow.didBecomeMainNotification` 中对非 `NSPanel` 窗口设置 `collectionBehavior = .fullScreenNone`，并禁用 zoom（绿色）按钮。
 
 ### 单例约束（重要）
 - **主窗口必须唯一**：用 `Window("按键可视化", id: "main")` 而非 `WindowGroup`；`WindowGroup` 每次 `openWindow` 可能新建窗口。同时去掉 `⌘N`（`CommandGroup(replacing: .newItem)`）。

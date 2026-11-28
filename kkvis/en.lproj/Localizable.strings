@@ -95,8 +95,9 @@
 
 
 
-"显示器 %@ · %@" = "Display %@ · %@";
-"显示器 %@（主屏幕）· %@" = "Display %@ (Main) · %@";
 
 "KKvis（捕获中）" = "KKvis (capturing)";
 "KKvis（已停止）" = "KKvis (stopped)";
+
+"显示器 %d" = "Display %d";
+"主屏幕" = "Main";

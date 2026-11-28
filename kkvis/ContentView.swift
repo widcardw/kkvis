@@ -580,13 +580,15 @@ struct ContentView: View {
     }
 
     /// 屏幕展示名：「显示器 N · 硬件名」，主显示器额外标注。
-    /// 序号部分跟随 App 界面语言；硬件名沿用系统提供值（硬件事实，不做翻译）。
+    /// 只把「显示器 N」这部分做本地化（走 App 选择的语言包），硬件名原样拼接。
     private func screenDisplayName(_ screen: NSScreen, ordinal: Int) -> String {
         let hardwareName = screen.localizedName
+        let indexLabel = InterfaceLanguage.localizedFormat("显示器 %d", ordinal)
         if screen.frame.origin == .zero {
-            return String(localized: "显示器 \(ordinal)（主屏幕）· \(hardwareName)", locale: interfaceLanguage.locale)
+            let mainLabel = InterfaceLanguage.localized("主屏幕")
+            return "\(indexLabel)（\(mainLabel)）· \(hardwareName)"
         }
-        return String(localized: "显示器 \(ordinal) · \(hardwareName)", locale: interfaceLanguage.locale)
+        return "\(indexLabel) · \(hardwareName)"
     }
 
     var disclaimerSection: some View {
