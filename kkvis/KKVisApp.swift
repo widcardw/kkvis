@@ -3,10 +3,22 @@ import SwiftUI
 @main struct KKVisApp: App {
 #if os(macOS)
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @State private var keyDisplayModel = KeyDisplayModel()
-    @State private var keyOverlayController = KeyOverlayController()
+    @State private var keyDisplayModel: KeyDisplayModel
+    @State private var keyOverlayController: KeyOverlayController
     @State private var statusBar: StatusBarController?
     @Environment(\.openWindow) private var openWindow
+#endif
+
+#if os(macOS)
+    init() {
+        let model = KeyDisplayModel()
+        let controller = KeyOverlayController()
+        // 在 App 启动时就建立"模型变化 → 浮层更新"的订阅，
+        // 不依赖设置窗口是否打开（关窗后浮层仍需响应按键）。
+        controller.observe(model: model)
+        _keyDisplayModel = State(initialValue: model)
+        _keyOverlayController = State(initialValue: controller)
+    }
 #endif
 
     var body: some Scene {
@@ -15,14 +27,7 @@ import SwiftUI
         // 反复从菜单栏打开也只会聚焦已有窗口，不会新建。
         Window("KKvis", id: "main") {
             ContentView(model: keyDisplayModel, overlayController: keyOverlayController)
-                .task {
-                    // 菜单栏图标只创建一次；重复进入不会重复添加。
-                    guard statusBar == nil else { return }
-                    statusBar = StatusBarController(model: keyDisplayModel) {
-                        // Window 是单例场景：重复调用只会聚焦已有窗口。
-                        openWindow(id: "main")
-                    }
-                }
+                .onAppear(perform: ensureStatusBar)
         }
         .windowResizability(.contentSize)
         .defaultSize(width: 680, height: 700)
@@ -38,6 +43,16 @@ import SwiftUI
         }
 #endif
     }
+
+#if os(macOS)
+    /// 菜单栏图标只创建一次，且不依赖主窗口是否可见。
+    private func ensureStatusBar() {
+        guard statusBar == nil else { return }
+        statusBar = StatusBarController(model: keyDisplayModel) {
+            openWindow(id: "main")
+        }
+    }
+#endif
 }
 
 #if os(macOS)
@@ -47,6 +62,8 @@ import AppKit
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         // 关闭主窗口后 App 继续驻留菜单栏。
+        // 浮层更新订阅已移到 App 启动时建立（见 KKVisApp.init），
+        // 因此窗口关闭后按键仍能正常显示。
         false
     }
 
@@ -78,8 +95,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func handleWindowChange(_ notification: Notification) {
-        disableFullScreen(for: notification.object as? NSWindow)
+        guard let window = notification.object as? NSWindow else { return }
+        disableFullScreen(for: window)
+        installCloseToHide(on: window)
     }
+
+    /// 把"关闭"改成"隐藏"，让设置窗口的视图状态得以保留。
+    /// 用 windowShouldClose 返回 false + orderOut，而不是真正关闭。
+    private func installCloseToHide(on window: NSWindow) {
+        guard !(window is NSPanel) else { return }
+        guard window.delegate !== self else { return }
+        // 包一层原始 delegate，避免覆盖 SwiftUI 自己设置的行为。
+        let proxy = WindowDelegateProxy(original: window.delegate)
+        window.delegate = proxy
+        windowDelegates[ObjectIdentifier(window)] = proxy
+    }
+
+    private var windowDelegates: [ObjectIdentifier: WindowDelegateProxy] = [:]
 
     @objc private func handleMenuChange(_ notification: Notification) {
         // 只处理主菜单树内的变化，避免递归过深。
@@ -115,6 +147,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 removeFullScreenItems(in: submenu)
             }
         }
+    }
+}
+
+/// 转发所有 NSWindowDelegate 调用给原始 delegate，只拦截 windowShouldClose 改为隐藏。
+@MainActor
+private final class WindowDelegateProxy: NSObject, NSWindowDelegate {
+    private weak var original: NSWindowDelegate?
+
+    init(original: NSWindowDelegate?) {
+        self.original = original
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        // 原始 delegate 若明确拒绝则尊重它。
+        if let original, original.responds(to: #selector(NSWindowDelegate.windowShouldClose(_:))),
+           original.windowShouldClose?(sender) == false {
+            return false
+        }
+        sender.orderOut(nil)
+        return false
+    }
+
+    override func responds(to aSelector: Selector!) -> Bool {
+        super.responds(to: aSelector) || (original?.responds(to: aSelector) ?? false)
+    }
+
+    override func forwardingTarget(for aSelector: Selector!) -> Any? {
+        if original?.responds(to: aSelector) == true {
+            return original
+        }
+        return super.forwardingTarget(for: aSelector)
     }
 }
 #endif

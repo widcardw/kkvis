@@ -681,17 +681,13 @@ private struct SettingsLifecycleModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onAppear(perform: handleAppear)
-            .onChange(of: view.model.displayedKeys) { _, _ in view.pushOverlayUpdate() }
-            .onChange(of: view.model.groups) { _, _ in view.pushOverlayUpdate() }
-            .onChange(of: view.model.pressedKeyCodes) { _, _ in view.pushOverlayUpdate() }
-            .onChange(of: view.model.stageIsHidden) { _, _ in view.pushOverlayUpdate() }
-            .onChange(of: view.model.stageHasFilled) { _, _ in view.pushOverlayUpdate() }
             .onChange(of: view.overlayConfiguration) { _, _ in handleConfigurationChange() }
             .modifier(PermissionAlertModifier(model: view.model))
     }
 
     private func handleAppear() {
         view.prepareStageCharacterLimit()
+        // 订阅已在 App 启动时建立，这里只需同步一次初始状态。
         view.syncModelWithConfiguration()
         view.overlayController.update(
             keys: view.model.displayedKeys,

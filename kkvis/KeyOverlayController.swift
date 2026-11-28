@@ -61,6 +61,40 @@ final class KeyOverlayController {
     @ObservationIgnored private var panel: NSPanel?
     @ObservationIgnored private var presentation = KeyOverlayPresentation()
     @ObservationIgnored private var pendingUpdateTask: Task<Void, Never>?
+    /// 强引用：订阅链不能因为窗口销毁而断掉。
+    /// controller 由 App 持有，与 model 同生命周期，不会循环释放。
+    @ObservationIgnored private var observedModel: KeyDisplayModel?
+
+    /// 幂等：重复调用不会重复建立订阅。
+    func observe(model: KeyDisplayModel) {
+        guard observedModel !== model else { return }
+        observedModel = model
+        observeModelChanges()
+    }
+
+    private func observeModelChanges() {
+        guard let model = observedModel else { return }
+        withObservationTracking {
+            _ = model.displayedKeys
+            _ = model.groups
+            _ = model.pressedKeyCodes
+            _ = model.stageHasFilled
+            _ = model.stageIsHidden
+        } onChange: { [weak self] in
+            DispatchQueue.main.async {
+                guard let self, let model = self.observedModel else { return }
+                self.observeModelChanges()
+                self.scheduleUpdate(
+                    keys: model.displayedKeys,
+                    groups: model.groups,
+                    pressedKeyCodes: model.pressedKeyCodes,
+                    stageHasFilled: model.stageHasFilled,
+                    stageIsHidden: model.stageIsHidden,
+                    configuration: self.presentation.configuration
+                )
+            }
+        }
+    }
 
     func scheduleUpdate(
         keys: [DisplayedKey],

@@ -11,6 +11,10 @@ enum KeyOverlayFont {
 
     private static var cachedFonts: [CacheKey: Font] = [:]
     private static var cachedNSFonts: [CacheKey: NSFont] = [:]
+    /// 缓存上限：拖动字号滑杆会产生大量 (size, weight, family) 组合，
+    /// 每个 NSFont 都持有字形数据，不设上限会持续增长。超过阈值直接清空重建
+    /// （字体创建本身很便宜，命中率主要来自稳定字号下的重复调用）。
+    private static let maxCacheEntries = 32
 
     static let fallbackFamilies: [String] = {
         let familyHints = ["pingfang", "songti", "heiti", "kaiti", "hiragino", "noto", "source han", "wenquanyi", "lxgw"]
@@ -37,6 +41,7 @@ enum KeyOverlayFont {
         }
 
         let font = Font(nsFont(size: size, weight: weight, fallbackFamily: fallbackFamily))
+        if cachedFonts.count >= maxCacheEntries { cachedFonts.removeAll(keepingCapacity: false) }
         cachedFonts[key] = font
         return font
     }
@@ -48,6 +53,7 @@ enum KeyOverlayFont {
             return cached
         }
         let font = NSFont.systemFont(ofSize: size, weight: weight)
+        if cachedNSFonts.count >= maxCacheEntries { cachedNSFonts.removeAll(keepingCapacity: false) }
         cachedNSFonts[key] = font
         return font
     }
@@ -68,6 +74,7 @@ enum KeyOverlayFont {
         ) ?? NSFont(descriptor: familyDescriptor, size: size) ?? systemFont
         let descriptor = primaryFont.fontDescriptor.addingAttributes([.cascadeList: [systemFont.fontDescriptor]])
         let font = NSFont(descriptor: descriptor, size: size) ?? primaryFont
+        if cachedNSFonts.count >= maxCacheEntries { cachedNSFonts.removeAll(keepingCapacity: false) }
         cachedNSFonts[key] = font
         return font
     }

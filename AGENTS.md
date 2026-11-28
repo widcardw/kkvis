@@ -108,6 +108,10 @@
 - 托盘"显示主界面"先聚焦已有窗口（`NSApp.windows` 中 `canBecomeMain && !NSPanel`），找不到才 `openWindow`。
 - `applicationShouldTerminateAfterLastWindowClosed → false`：关窗口后驻留菜单栏。
 - `KeyDisplayModel` / `KeyOverlayController` 各一份，由 `KKVisApp` 持有；`startMonitoring`（`guard eventTap == nil`）、`makePanelIfNeeded`（`if let panel`）防重入。
+- **浮层订阅必须在 App 层建立**：`KeyOverlayController.observe(model:)` 在 `KKVisApp.init()` 里调用。若放在 `ContentView.onAppear`，窗口关闭后无人重建 `withObservationTracking`（one-shot），浮层将不再响应按键。
+- `observedModel` 用**强引用**（不用 weak）：否则窗口销毁后 model 被释放，订阅链断开。
+- 关闭设置窗口 → 隐藏而非销毁：`AppDelegate.installCloseToHide` 用 `WindowDelegateProxy` 转发原 delegate 并拦截 `windowShouldClose`，返回 false + `orderOut`。
+- `KeyOverlayController` 在设置窗口首次出现时订阅 `KeyDisplayModel` 的状态变化；浮层刷新不依赖设置窗口持续打开。
 - 主窗口**禁止全屏**：`collectionBehavior` 去 `.fullScreenPrimary` 加 `.fullScreenNone`、禁用 zoom 按钮，并删除菜单「进入全屏幕」项。
 - `stageMaxCharacters == 30 → 100` 的历史迁移用 `overlay.stageMaxCharactersMigrated` 标记，只执行一次。
 
@@ -118,6 +122,8 @@
 - `trimStageCharacters()`：只测一次总宽，循环内累减被移除字符的宽度（O(n²) → O(n)）。
 - grouped 宽度缓存 `groupWidthCache: [UUID: CGFloat]`：按键时用「缓存宽度 + 新键宽度 + 间距」估算，追加后重测一次写回。失效：字符模式 / 字体 / 模式切换 / 停止监听 / 气泡过期。
 - `KeyOverlayFont.badgeNSFont(size:weight:)`：`×N` 徽章字体走缓存。
+- 字体缓存有上限 `maxCacheEntries = 32`：拖动字号滑杆会产生大量组合，超过即清空重建。
+- 内存基线：Release 常驻约 50MB（phys_footprint，峰值 ~74MB），几乎全是 SwiftUI/AppKit 运行时开销；实测长时间运行与频繁操作不增长，无泄漏。
 - 面板更新节流 16ms。
 
 ---
