@@ -19,16 +19,34 @@ final class StatusBarController {
         configureButton()
         rebuildMenu()
         observeChanges()
+        observeMonitoring()
     }
 
+    /// 根据当前捕获状态更新菜单栏图标：捕获中用键盘图标，停止时用带省略号的键盘。
     private func configureButton() {
         guard let button = statusItem.button else { return }
         button.image = NSImage(
-            systemSymbolName: "keyboard",
+            systemSymbolName: model.isMonitoring ? "keyboard" : "keyboard.badge.ellipsis",
             accessibilityDescription: "按键可视化"
         )
         button.image?.isTemplate = true
-        button.toolTip = "按键可视化"
+        button.toolTip = model.isMonitoring ? "按键可视化（捕获中）" : "按键可视化（已停止）"
+        button.appearsDisabled = !model.isMonitoring
+    }
+
+    /// 用 Observation 追踪 `isMonitoring`，状态一变就刷新图标。
+    private func observeMonitoring() {
+        withObservationTracking {
+            _ = model.isMonitoring
+        } onChange: { [weak self] in
+            // onChange 会在任意线程触发，统一切回主线程处理并重新订阅。
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.configureButton()
+                self.rebuildMenu()
+                self.observeMonitoring()
+            }
+        }
     }
 
     /// 监听与菜单相关的变化，及时刷新菜单勾选状态。

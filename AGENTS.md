@@ -273,6 +273,8 @@
 ### 系统托盘（StatusBarController）
 - `NSStatusItem` + 菜单，条目：开始/停止捕获、显示模式（单选，写 `overlay.displayStyle`，靠 ContentView 的 `@AppStorage` + onChange 联动到模型）、显示主界面、退出。
 - 由 `KKVisApp` 在窗口 `.task` 中懒创建一次（`guard statusBar == nil`）。
+- **菜单栏图标随捕获状态变化**：捕获中 `keyboard`，停止时 `keyboard.badge.ellipsis` 且 `appearsDisabled = true`（变淡）。用 `withObservationTracking` 追踪 `model.isMonitoring`，变化后重新订阅一次（one-shot 语义）。均为 template image，自动适配深浅色菜单栏。
+- Dock 图标不随状态变化（`.icon` 是构建期资源，运行时不做动态切换）。
 
 ### 单例约束（重要）
 - **主窗口必须唯一**：用 `Window("按键可视化", id: "main")` 而非 `WindowGroup`；`WindowGroup` 每次 `openWindow` 可能新建窗口。同时去掉 `⌘N`（`CommandGroup(replacing: .newItem)`）。
