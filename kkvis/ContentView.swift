@@ -1,29 +1,5 @@
 import SwiftUI
 
-private enum InterfaceLanguage: String, CaseIterable, Identifiable {
-    case system
-    case english = "en"
-    case simplifiedChinese = "zh-Hans"
-
-    var id: String { rawValue }
-
-    var title: LocalizedStringKey {
-        switch self {
-        case .system: "跟随系统"
-        case .english: "English"
-        case .simplifiedChinese: "简体中文"
-        }
-    }
-
-    var locale: Locale {
-        switch self {
-        case .system: .autoupdatingCurrent
-        case .english: Locale(identifier: "en")
-        case .simplifiedChinese: Locale(identifier: "zh-Hans")
-        }
-    }
-}
-
 struct ContentView: View {
 #if os(macOS)
     @Bindable var model: KeyDisplayModel
@@ -603,13 +579,14 @@ struct ContentView: View {
         }
     }
 
-    /// 屏幕展示名：统一用「显示器 N」，避免系统语言的硬件名混入。
-    /// 主显示器（原点在 (0,0)，与 resolveScreen 的 fallback 一致）额外标注。
+    /// 屏幕展示名：「显示器 N · 硬件名」，主显示器额外标注。
+    /// 序号部分跟随 App 界面语言；硬件名沿用系统提供值（硬件事实，不做翻译）。
     private func screenDisplayName(_ screen: NSScreen, ordinal: Int) -> String {
+        let hardwareName = screen.localizedName
         if screen.frame.origin == .zero {
-            return String(localized: "显示器 \(ordinal)（主屏幕）")
+            return String(localized: "显示器 \(ordinal)（主屏幕）· \(hardwareName)", locale: interfaceLanguage.locale)
         }
-        return String(localized: "显示器 \(ordinal)")
+        return String(localized: "显示器 \(ordinal) · \(hardwareName)", locale: interfaceLanguage.locale)
     }
 
     var disclaimerSection: some View {

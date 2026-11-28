@@ -30,7 +30,9 @@ final class StatusBarController {
             accessibilityDescription: "按键可视化"
         )
         button.image?.isTemplate = true
-        button.toolTip = model.isMonitoring ? "按键可视化（捕获中）" : "按键可视化（已停止）"
+        button.toolTip = model.isMonitoring
+            ? InterfaceLanguage.localized("按键可视化（捕获中）")
+            : InterfaceLanguage.localized("按键可视化（已停止）")
         button.appearsDisabled = !model.isMonitoring
     }
 
@@ -73,7 +75,7 @@ final class StatusBarController {
 
         // 捕获开关
         let captureItem = NSMenuItem(
-            title: model.isMonitoring ? String(localized: "停止捕获按键") : String(localized: "开始捕获按键"),
+            title: model.isMonitoring ? InterfaceLanguage.localized("停止捕获按键") : InterfaceLanguage.localized("开始捕获按键"),
             action: #selector(toggleCapture),
             keyEquivalent: ""
         )
@@ -83,7 +85,7 @@ final class StatusBarController {
         menu.addItem(.separator())
 
         // 显示模式（单选）
-        let styleHeader = NSMenuItem(title: String(localized: "显示模式"), action: nil, keyEquivalent: "")
+        let styleHeader = NSMenuItem(title: InterfaceLanguage.localized("显示模式"), action: nil, keyEquivalent: "")
         styleHeader.isEnabled = false
         menu.addItem(styleHeader)
 
@@ -106,7 +108,7 @@ final class StatusBarController {
         menu.addItem(.separator())
 
         let openItem = NSMenuItem(
-            title: String(localized: "显示主界面"),
+            title: InterfaceLanguage.localized("显示主界面"),
             action: #selector(showMainWindow),
             keyEquivalent: ""
         )
@@ -116,7 +118,7 @@ final class StatusBarController {
         menu.addItem(.separator())
 
         let quitItem = NSMenuItem(
-            title: String(localized: "退出"),
+            title: InterfaceLanguage.localized("退出"),
             action: #selector(quit),
             keyEquivalent: "q"
         )
@@ -172,8 +174,8 @@ extension KeyDisplayStyle {
     /// 供 AppKit 菜单（非 SwiftUI）使用的纯字符串标题。
     var titleString: String {
         switch self {
-        case .keycaps: "独立键帽"
-        case .grouped: "按键分组"
+        case .keycaps: InterfaceLanguage.localized("独立键帽")
+        case .grouped: InterfaceLanguage.localized("按键分组")
         case .stage: "Stage"
         }
     }

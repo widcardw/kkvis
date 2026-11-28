@@ -93,5 +93,9 @@
 "退出" = "Quit";
 "选择相对屏幕可用区域的位置，并指定显示在哪块屏幕" = "Choose a position relative to the screen's usable area, and pick which display to show on";
 
-"显示器 %@" = "Display %@";
-"显示器 %@（主屏幕）" = "Display %@ (Main)";
+
+"按键可视化（捕获中）" = "Key Visualizer (capturing)";
+"按键可视化（已停止）" = "Key Visualizer (stopped)";
+
+"显示器 %@ · %@" = "Display %@ · %@";
+"显示器 %@（主屏幕）· %@" = "Display %@ (Main) · %@";

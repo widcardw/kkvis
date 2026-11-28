@@ -282,7 +282,8 @@
   - `.followMouse` → `NSEvent.mouseLocation` 命中的屏幕；未命中回退主显示器（`frame.origin == .zero`）。
   - `.screen(displayID)` → 按 `CGDirectDisplayID`（`NSScreen.displayID` 扩展）匹配；屏幕已断开回退主显示器。
 - 存储值：`followMouse` 或 displayID 十进制字符串；非法/旧值一律回退 `followMouse`。
-- **UI 展示用序号**（`显示器 N` / `显示器 N（主屏幕）`），不用 `localizedName`——后者跟随系统语言且同名设备会冲突。
+- **UI 展示**：`显示器 N · 硬件名`（主屏为 `显示器 N（主屏幕）· 硬件名`）。序号部分跟随 App 界面语言；硬件名沿用 `NSScreen.localizedName`（硬件事实，不翻译）。标识一律用 displayID，不用显示名。
+- 本地化：`InterfaceLanguage`（`kkvis/InterfaceLanguage.swift`）统一承载语言选择。SwiftUI 侧靠 `.environment(\.locale:)`；**AppKit 侧（托盘菜单等）必须用 `InterfaceLanguage.localized(_:)`**，因为 `String(localized:)` 默认取系统 locale，不会跟随 App 内设置的语言。
 - `maximumOverlayWidth` / `groupedMaxWidth` / `size(forGroups:)` / `KeyOverlayController.position` 均基于解析结果，不再写死主屏。
 - 用鼠标所在屏而非其它 App 的窗口所在屏：无需额外权限，且"在哪操作就在哪显示"符合直觉。
 - `KeyDisplayModel.screenTarget` 会清 `groupWidthCache`（换屏后气泡宽度阈值需按新屏重算）。
