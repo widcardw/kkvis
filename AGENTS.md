@@ -283,7 +283,11 @@
   - `.screen(displayID)` → 按 `CGDirectDisplayID`（`NSScreen.displayID` 扩展）匹配；屏幕已断开回退主显示器。
 - 存储值：`followMouse` 或 displayID 十进制字符串；非法/旧值一律回退 `followMouse`。
 - **UI 展示**：`显示器 N · 硬件名`（主屏为 `显示器 N（主屏幕）· 硬件名`）。序号部分跟随 App 界面语言；硬件名沿用 `NSScreen.localizedName`（硬件事实，不翻译）。标识一律用 displayID，不用显示名。
-- 本地化：`InterfaceLanguage`（`kkvis/InterfaceLanguage.swift`）统一承载语言选择。SwiftUI 侧靠 `.environment(\.locale:)`；**AppKit 侧（托盘菜单等）必须用 `InterfaceLanguage.localized(_:)`**，因为 `String(localized:)` 默认取系统 locale，不会跟随 App 内设置的语言。
+- 本地化：`InterfaceLanguage`（`kkvis/InterfaceLanguage.swift`）统一承载语言选择。SwiftUI 侧靠 `.environment(\.locale:)`。
+- **AppKit 侧（托盘菜单等）必须用 `InterfaceLanguage.localized(_:)`**：它按当前语言显式 `Bundle(path: .lproj)` 查表。
+  - 不能用 `String(localized:locale:)`：那个 `locale` 只影响数字/日期格式化，**不改变查哪张表**，查表始终跟系统语言 —— 这是"英文模式下托盘仍是中文"的根因。
+  - 验证方式：`Bundle(path: "<app>/Contents/Resources/en.lproj")!.localizedString(forKey: "停止捕获按键", value: nil, table: nil)` 应返回英文。
+- App 显示名固定为 `KKvis`（`CFBundleDisplayName` 两种语言一致），窗口标题、设置页标题同步为 `KKvis`。
 - `maximumOverlayWidth` / `groupedMaxWidth` / `size(forGroups:)` / `KeyOverlayController.position` 均基于解析结果，不再写死主屏。
 - 用鼠标所在屏而非其它 App 的窗口所在屏：无需额外权限，且"在哪操作就在哪显示"符合直觉。
 - `KeyDisplayModel.screenTarget` 会清 `groupWidthCache`（换屏后气泡宽度阈值需按新屏重算）。

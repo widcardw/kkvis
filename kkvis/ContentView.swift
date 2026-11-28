@@ -619,7 +619,7 @@ struct ContentView: View {
                 )
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("按键可视化")
+                Text("KKvis")
                     .font(.system(size: 24, weight: .bold))
                 Text("为演示与录屏实时展示键盘操作")
                     .font(.subheadline)

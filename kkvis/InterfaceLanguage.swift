@@ -32,9 +32,24 @@ enum InterfaceLanguage: String, CaseIterable, Identifiable {
         InterfaceLanguage(rawValue: UserDefaults.standard.string(forKey: storageKey) ?? "") ?? .system
     }
 
-    /// 用当前界面语言本地化一段文字（AppKit 侧使用；SwiftUI 侧靠 environment）。
-    static func localized(_ value: String.LocalizationValue) -> String {
-        String(localized: value, locale: current.locale)
+    /// 显式加载指定语言的 .lproj bundle；`system` 时返回主 bundle。
+    /// 注意：`String(localized:locale:)` 的 locale 只影响格式化，**不改变查表**，
+    /// 所以 AppKit 侧要强制语言必须自己找 bundle。
+    private static func localizedBundle(for language: InterfaceLanguage) -> Bundle {
+        guard language != .system,
+              let path = Bundle.main.path(forResource: language.rawValue, ofType: "lproj"),
+              let bundle = Bundle(path: path) else {
+            return .main
+        }
+        return bundle
+    }
+
+    /// 用当前界面语言本地化一段纯文字 key（AppKit 侧使用；SwiftUI 侧靠 environment）。
+    static func localized(_ key: String) -> String {
+        let language = current
+        let bundle = localizedBundle(for: language)
+        // 纯文字 key：直接按 key 查表，缺失时回退 key 本身。
+        return bundle.localizedString(forKey: key, value: key, table: nil)
     }
 }
 #endif

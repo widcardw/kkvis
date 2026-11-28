@@ -27,12 +27,12 @@ final class StatusBarController {
         guard let button = statusItem.button else { return }
         button.image = NSImage(
             systemSymbolName: model.isMonitoring ? "keyboard" : "keyboard.badge.ellipsis",
-            accessibilityDescription: "按键可视化"
+            accessibilityDescription: "KKvis"
         )
         button.image?.isTemplate = true
         button.toolTip = model.isMonitoring
-            ? InterfaceLanguage.localized("按键可视化（捕获中）")
-            : InterfaceLanguage.localized("按键可视化（已停止）")
+            ? InterfaceLanguage.localized("KKvis（捕获中）")
+            : InterfaceLanguage.localized("KKvis（已停止）")
         button.appearsDisabled = !model.isMonitoring
     }
 
