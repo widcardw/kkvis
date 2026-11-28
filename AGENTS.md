@@ -137,7 +137,10 @@
 | `KeycapsOverlayView.swift` / `GroupedOverlayView.swift` / `StageOverlayView.swift` | 三种模式视图 |
 | `StatusBarController.swift` | 菜单栏图标与菜单 |
 
-项目为 **folder-based**（`{ "kind": "folder", "path": "kkvis" }`），新增 `.swift` 无需改 `project.xcproj`。
+项目使用 `project.pbxproj`（Xcode 16 项目格式，`objectVersion = 110`），源目录采用 `PBXFileSystemSynchronizedRootGroup`（`path = kkvis`）同步，新增 `.swift` 无需修改项目文件。
+
+> 项目最初由 Xcode 27.2 创建为 JSON 格式（`project.xcproj`），该格式仅 Xcode 27.2+ 可读，导致 CI（Xcode 26）无法打开。已用 `xcodebuild -convert-project "Xcode 16.0" -project kkvis.xcodeproj` 转回 pbxproj。
+> 若以后回到 JSON 格式，务必确认 CI runner 的 Xcode 版本支持（macos-15 默认仅 26.x）。
 
 ---
 

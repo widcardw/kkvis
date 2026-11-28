@@ -22,7 +22,8 @@ jobs:
       - name: Select Xcode
         run: |
           set -euo pipefail
-          # 优先选最新的 Xcode 26.x（Icon Composer 的 .icon 资源需要 Xcode 26+）
+          # 项目使用 Xcode 16 项目格式（含同步文件夹），Xcode 16+ 均可打开。
+          # 优先选最新 Xcode 26.x，以便编译 Icon Composer 的 .icon 资源（否则无图标）。
           XCODE_APP=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
           if [ -z "$XCODE_APP" ]; then
             echo "No Xcode 26 found; using default Xcode."
