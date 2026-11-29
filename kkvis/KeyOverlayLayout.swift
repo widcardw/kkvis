@@ -186,8 +186,9 @@ enum KeyOverlayLayout {
         and second: DisplayedKey,
         fontSize: CGFloat
     ) -> CGFloat {
-        let base = fontSize * 0.08
-        return spacing(between: first, and: second, additionalSpacing: base)
+        // 普通字符之间不再额外加字距（与 stage 一致）；仅修饰键/特殊键保留 6pt 间隔，
+        // 避免 ⌘A 这类组合粘在一起。
+        return spacing(between: first, and: second, additionalSpacing: 0)
     }
 
     static func groupedMaxWidth(

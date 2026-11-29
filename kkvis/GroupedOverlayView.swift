@@ -36,18 +36,11 @@ private struct GroupedBubble: View {
     var body: some View {
         HStack(spacing: 0) {
             ForEach(Array(keys.enumerated()), id: \.element.id) { index, key in
+                // 只用 HStack 的 spacing 承担间距，且仅对需要间隔的位置生效，
+                // 不再给每个键挂一层 .padding（间距为 0 时那是纯浪费的布局节点）。
                 groupedKey(key)
                     .fixedSize()
-                    .padding(
-                        .leading,
-                        index == 0
-                            ? 0
-                            : KeyOverlayLayout.groupedSpacing(
-                                between: keys[index - 1],
-                                and: key,
-                                fontSize: configuration.fontSize
-                            )
-                    )
+                    .padding(.leading, leadingSpacing(at: index))
             }
         }
         .fixedSize(horizontal: true, vertical: false)
@@ -62,6 +55,15 @@ private struct GroupedBubble: View {
             RoundedRectangle(cornerRadius: 16, style: .circular)
                 .strokeBorder(.white.opacity(0.22), lineWidth: 1)
         }
+    }
+
+    private func leadingSpacing(at index: Int) -> CGFloat {
+        guard index > 0 else { return 0 }
+        return KeyOverlayLayout.groupedSpacing(
+            between: keys[index - 1],
+            and: keys[index],
+            fontSize: configuration.fontSize
+        )
     }
 
     private func groupedKey(_ key: DisplayedKey) -> some View {
