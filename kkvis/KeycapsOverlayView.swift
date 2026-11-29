@@ -73,15 +73,13 @@ struct KeycapsOverlayView: View {
             RoundedRectangle(cornerRadius: corner, style: .continuous)
                 .strokeBorder(theme.strokeColor, lineWidth: 1)
         }
-        // 立体效果开启时不画外投影：投影会从底边往下投 3px、正好盖住底部月牙，
-        // 在浅色背景下让月牙"消失"。关闭立体效果时保留投影，让纯色键帽更有层次。
-        .shadow(
-            color: configuration.keycapPressEffect
-                ? .clear
-                : theme.shadowColor.opacity(isEffectPressed ? 0.6 : 1),
-            radius: isEffectPressed ? 5 : 8,
-            y: isEffectPressed ? 1 : 3
-        )
+        // 只在"关闭立体效果"时挂 shadow 修饰符。
+        // 传 opaque 0 的 shadow 仍会走离屏模糊渲染，是重绘时的主要开销。
+        .modifier(KeycapShadowModifier(
+            enabled: !configuration.keycapPressEffect,
+            color: theme.shadowColor,
+            isPressed: isEffectPressed
+        ))
         .animation(.easeOut(duration: 0.07), value: isEffectPressed)
         .overlay(alignment: .topTrailing) {
             repeatBadge(for: key)
@@ -102,9 +100,29 @@ struct KeycapsOverlayView: View {
                     Capsule()
                         .strokeBorder(.white.opacity(0.8), lineWidth: 0.75)
                 }
-                .shadow(color: .black.opacity(0.15), radius: 1.5, y: 0.5)
+
                 .offset(x: 5, y: -5)
                 .zIndex(1)
+        }
+    }
+}
+
+/// 条件性添加阴影：SwiftUI 无法通过把颜色设为透明来跳过阴影渲染，
+/// 因此用 ViewModifier 在不需要时完全不挂该修饰符。
+private struct KeycapShadowModifier: ViewModifier {
+    let enabled: Bool
+    let color: Color
+    let isPressed: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.shadow(
+                color: color.opacity(isPressed ? 0.6 : 1),
+                radius: isPressed ? 5 : 8,
+                y: isPressed ? 1 : 3
+            )
+        } else {
+            content
         }
     }
 }

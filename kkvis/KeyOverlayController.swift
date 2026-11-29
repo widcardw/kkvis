@@ -136,13 +136,16 @@ final class KeyOverlayController {
             // 漏掉它会导致浮层继续按旧模式渲染。
             _ = model.displayStyle
         } onChange: { [weak self] in
+            // onChange 可能在任意线程触发；model 是 @MainActor，统一切回主线程处理。
             DispatchQueue.main.async {
                 guard let self, let model = self.observedModel else { return }
-                // 先重新订阅，再推送。
+                // 先重新订阅（one-shot 语义），再推送。
                 self.observeModelChanges()
-                // 直接从 UserDefaults 取最新配置，不依赖设置窗口是否存活。
-                var configuration = KeyOverlayConfiguration.load()
+                // 配置只在 UserDefaults 变化时更新（见 refreshFromDefaultsIfConfigurationChanged），
+                // 普通按键直接复用缓存，避免每次按键都读 20 个 UserDefaults 键。
+                var configuration = self.lastLoadedConfiguration ?? KeyOverlayConfiguration.load()
                 self.lastLoadedConfiguration = configuration
+                let styleChanged = configuration.displayStyle != model.displayStyle
                 configuration.displayStyle = model.displayStyle
                 self.scheduleUpdate(
                     keys: model.displayedKeys,
@@ -151,7 +154,9 @@ final class KeyOverlayController {
                     stageHasFilled: model.stageHasFilled,
                     stageIsHidden: model.stageIsHidden,
                     configuration: configuration,
-                    force: true
+                    // 仅模式切换需要立刻生效；普通按键走 16ms 节流合并，
+                    // 否则高频输入时每个键都会触发一次完整重绘。
+                    force: styleChanged
                 )
             }
         }
@@ -206,11 +211,23 @@ final class KeyOverlayController {
         stageIsHidden: Bool,
         configuration: KeyOverlayConfiguration
     ) {
-        presentation.configuration = configuration
-        presentation.keys = keys
-        presentation.groups = groups
-        presentation.pressedKeyCodes = pressedKeyCodes
-        presentation.stageHasFilled = stageHasFilled
+        // 只在值真的变化时赋值：presentation 是 @Observable，
+        // 无脑赋值会让 SwiftUI 每次都重绘整个面板（高频按键时开销显著）。
+        if presentation.configuration != configuration {
+            presentation.configuration = configuration
+        }
+        if presentation.keys != keys {
+            presentation.keys = keys
+        }
+        if presentation.groups != groups {
+            presentation.groups = groups
+        }
+        if presentation.pressedKeyCodes != pressedKeyCodes {
+            presentation.pressedKeyCodes = pressedKeyCodes
+        }
+        if presentation.stageHasFilled != stageHasFilled {
+            presentation.stageHasFilled = stageHasFilled
+        }
         let visibleKeys = presentation.visibleKeys
         let visibleGroups = presentation.visibleGroups
 
