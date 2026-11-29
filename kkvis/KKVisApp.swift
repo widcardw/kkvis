@@ -18,6 +18,7 @@ import SwiftUI
         // 注意：此时不创建 NSPanel（NSApplication 单例尚未就绪），
         // 面板创建由 AppDelegate 在 applicationDidFinishLaunching 后放行。
         controller.observe(model: model)
+        controller.observeScreenChanges()
         _keyDisplayModel = State(initialValue: model)
         _keyOverlayController = State(initialValue: controller)
     }

@@ -62,6 +62,10 @@ final class KeyOverlayController {
     @ObservationIgnored private var presentation = KeyOverlayPresentation()
     @ObservationIgnored private var pendingUpdateTask: Task<Void, Never>?
     @ObservationIgnored private var defaultsObserver: NSObjectProtocol?
+    /// 屏幕参数（visibleFrame 等）变化期间（进入/退出全屏、切换分辨率）暂停重定位，
+    /// 避免面板在动画过程中来回跳动。动画结束后再对齐一次。
+    @ObservationIgnored private var screenChangeCoalesceTask: Task<Void, Never>?
+    @ObservationIgnored private var screenObserver: NSObjectProtocol?
     /// 上次应用的配置，用于过滤无关的 UserDefaults 变更。
     @ObservationIgnored private var lastLoadedConfiguration: KeyOverlayConfiguration?
     /// 强引用：订阅链不能因为窗口销毁而断掉。
@@ -242,7 +246,11 @@ final class KeyOverlayController {
         }
 
         if let screen = KeyOverlayLayout.resolveScreen(target: configuration.screenTarget) {
-            position(panel, on: screen, configuration: configuration)
+            // 全屏切换动画期间 visibleFrame 会连续变化，此时跳过一次定位，
+            // 由 screenParametersChanged 在稳定后统一对齐。
+            if !isScreenAnimating {
+                position(panel, on: screen, configuration: configuration)
+            }
             // 分组气泡从上往下增长，为保持"新气泡出现在下方、旧气泡上浮"的稳定观感，
             // 高度变化时固定底边，让面板向上生长。
             if configuration.displayStyle == .grouped, sizeChanged, panel.isVisible {
@@ -283,7 +291,13 @@ final class KeyOverlayController {
             y = visibleFrame.minY + verticalMargin
         }
 
-        panel.setFrameOrigin(NSPoint(x: x, y: y))
+        // 只在位置真的变化时才移动：全屏切换会改变 visibleFrame（菜单栏/Dock 隐藏），
+        // 若每次更新都无条件 setFrameOrigin，面板会跟着跳一下造成闪烁。
+        let target = NSPoint(x: x, y: y)
+        if abs(panel.frame.origin.x - target.x) >= 0.5
+            || abs(panel.frame.origin.y - target.y) >= 0.5 {
+            panel.setFrameOrigin(target)
+        }
     }
 
     /// 是否已允许创建 NSPanel。
@@ -294,6 +308,33 @@ final class KeyOverlayController {
 
     func allowPanelCreation() {
         canCreatePanel = true
+    }
+
+    private var isScreenAnimating = false
+
+    /// 监听屏幕参数变化：变化开始时暂停重定位，稳定后再对齐一次。
+    func observeScreenChanges() {
+        screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.handleScreenParametersChanged()
+            }
+        }
+    }
+
+    private func handleScreenParametersChanged() {
+        isScreenAnimating = true
+        screenChangeCoalesceTask?.cancel()
+        screenChangeCoalesceTask = Task { @MainActor [weak self] in
+            // 0.35s 覆盖系统全屏 / Dock 隐藏动画；期间不重定位。
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            guard let self, !Task.isCancelled else { return }
+            self.isScreenAnimating = false
+            self.applyConfiguration(KeyOverlayConfiguration.load())
+        }
     }
 
     private func makePanelIfNeeded() -> NSPanel? {
