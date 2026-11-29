@@ -56,10 +56,10 @@ final class KeyDisplayModel {
 
     @ObservationIgnored private var eventTap: CFMachPort?
     @ObservationIgnored private var runLoopSource: CFRunLoopSource?
-    @ObservationIgnored private var releaseTasks: [UInt16: Task<Void, Never>] = [:]
-    @ObservationIgnored private var stageClearTask: Task<Void, Never>?
-    @ObservationIgnored private var stageIdleHideTask: Task<Void, Never>?
-    @ObservationIgnored private var groupExpirationTasks: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var releaseWorkItems: [UInt16: DispatchWorkItem] = [:]
+    @ObservationIgnored private var stageClearWorkItem: DispatchWorkItem?
+    @ObservationIgnored private var stageIdleHideWorkItem: DispatchWorkItem?
+    @ObservationIgnored private var groupExpirationWorkItems: [UUID: DispatchWorkItem] = [:]
     /// 每个气泡已测量的内容宽度缓存（key: group.id），避免每次按键都全量重测已有字符。
     /// 失效条件：气泡 keys 变化 / 字号、字符模式、字体变化（此时整体清空）。
     @ObservationIgnored private var groupWidthCache: [UUID: CGFloat] = [:]
@@ -135,13 +135,13 @@ final class KeyDisplayModel {
             CFMachPortInvalidate(eventTap)
             self.eventTap = nil
         }
-        releaseTasks.values.forEach { $0.cancel() }
-        releaseTasks.removeAll()
-        stageClearTask?.cancel()
-        stageClearTask = nil
+        releaseWorkItems.values.forEach { $0.cancel() }
+        releaseWorkItems.removeAll()
+        stageClearWorkItem?.cancel()
+        stageClearWorkItem = nil
         stageLastActivityTime = nil
-        groupExpirationTasks.values.forEach { $0.cancel() }
-        groupExpirationTasks.removeAll()
+        groupExpirationWorkItems.values.forEach { $0.cancel() }
+        groupExpirationWorkItems.removeAll()
         pressedKeyCodes.removeAll()
         displayedKeys.removeAll()
         groups.removeAll()
@@ -164,8 +164,8 @@ final class KeyDisplayModel {
         guard duration != releaseDuration else { return }
         releaseDuration = duration
 
-        for keyCode in Array(releaseTasks.keys) {
-            releaseTasks[keyCode]?.cancel()
+        for keyCode in Array(releaseWorkItems.keys) {
+            releaseWorkItems[keyCode]?.cancel()
             guard let releasedAt = releaseTimes[keyCode] else { continue }
             let remaining = releaseDuration - (ProcessInfo.processInfo.systemUptime - releasedAt)
             scheduleRelease(for: keyCode, after: remaining)
@@ -213,8 +213,8 @@ final class KeyDisplayModel {
 
         guard displayStyle == .stage else { return }
         if duration == 0 {
-            stageIdleHideTask?.cancel()
-            stageIdleHideTask = nil
+            stageIdleHideWorkItem?.cancel()
+            stageIdleHideWorkItem = nil
             stageIsHidden = false
         } else if let stageLastInputTime {
             stageIsHidden = false
@@ -264,18 +264,18 @@ final class KeyDisplayModel {
     func setDisplayStyle(_ style: KeyDisplayStyle) {
         guard displayStyle != style else { return }
         displayStyle = style
-        releaseTasks.values.forEach { $0.cancel() }
-        releaseTasks.removeAll()
-        stageClearTask?.cancel()
-        stageClearTask = nil
+        releaseWorkItems.values.forEach { $0.cancel() }
+        releaseWorkItems.removeAll()
+        stageClearWorkItem?.cancel()
+        stageClearWorkItem = nil
         stageLastActivityTime = nil
-        stageIdleHideTask?.cancel()
-        stageIdleHideTask = nil
+        stageIdleHideWorkItem?.cancel()
+        stageIdleHideWorkItem = nil
         stageLastInputTime = nil
         stageIsHidden = false
         stageHasFilled = false
-        groupExpirationTasks.values.forEach { $0.cancel() }
-        groupExpirationTasks.removeAll()
+        groupExpirationWorkItems.values.forEach { $0.cancel() }
+        groupExpirationWorkItems.removeAll()
         displayedKeys.removeAll()
         groups.removeAll()
         groupWidthCache.removeAll()
@@ -320,8 +320,8 @@ final class KeyDisplayModel {
                     return
                 }
             } else {
-                releaseTasks[keyCode]?.cancel()
-                releaseTasks[keyCode] = nil
+                releaseWorkItems[keyCode]?.cancel()
+                releaseWorkItems[keyCode] = nil
             }
 
             let now = ProcessInfo.processInfo.systemUptime
@@ -504,8 +504,8 @@ final class KeyDisplayModel {
     }
 
     private func clearReleasedKeys() {
-        releaseTasks.values.forEach { $0.cancel() }
-        releaseTasks.removeAll()
+        releaseWorkItems.values.forEach { $0.cancel() }
+        releaseWorkItems.removeAll()
         displayedKeys.removeAll()
     }
 
@@ -622,29 +622,25 @@ final class KeyDisplayModel {
     }
 
     private func scheduleStageClear(after duration: Double) {
-        stageClearTask?.cancel()
+        stageClearWorkItem?.cancel()
         guard duration > 0 else {
             clearStageCharacters()
             return
         }
 
-        let delay = UInt64(duration * 1_000_000_000)
-        stageClearTask = Task { @MainActor [weak self] in
-            do {
-                try await Task.sleep(nanoseconds: delay)
-            } catch {
-                return
-            }
-            guard let self, !Task.isCancelled, self.displayStyle == .stage else { return }
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self, self.displayStyle == .stage else { return }
             self.clearStageCharacters()
         }
+        stageClearWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: workItem)
     }
 
     private func clearStageCharacters() {
         displayedKeys.removeAll()
         stageLastActivityTime = nil
         stageHasFilled = false
-        stageClearTask = nil
+        stageClearWorkItem = nil
     }
 
     private func recordStageInput() {
@@ -655,44 +651,36 @@ final class KeyDisplayModel {
     }
 
     private func scheduleStageHide(after duration: Double) {
-        stageIdleHideTask?.cancel()
+        stageIdleHideWorkItem?.cancel()
         guard duration > 0 else {
             stageIsHidden = true
-            stageIdleHideTask = nil
+            stageIdleHideWorkItem = nil
             return
         }
 
-        let delay = UInt64(duration * 1_000_000_000)
-        stageIdleHideTask = Task { @MainActor [weak self] in
-            do {
-                try await Task.sleep(nanoseconds: delay)
-            } catch {
-                return
-            }
-            guard let self, !Task.isCancelled, self.displayStyle == .stage else { return }
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self, self.displayStyle == .stage else { return }
             self.stageIsHidden = true
-            self.stageIdleHideTask = nil
+            self.stageIdleHideWorkItem = nil
         }
+        stageIdleHideWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: workItem)
     }
 
     private func scheduleGroupExpiration(for groupId: UUID) {
-        groupExpirationTasks[groupId]?.cancel()
-        let delay = UInt64(groupDuration * 1_000_000_000)
-        groupExpirationTasks[groupId] = Task { @MainActor [weak self] in
-            do {
-                try await Task.sleep(nanoseconds: delay)
-            } catch {
-                return
-            }
-            guard let self, !Task.isCancelled else { return }
+        groupExpirationWorkItems[groupId]?.cancel()
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self else { return }
             self.groups.removeAll { $0.id == groupId }
-            self.groupExpirationTasks[groupId] = nil
+            self.groupExpirationWorkItems[groupId] = nil
             self.groupWidthCache[groupId] = nil
         }
+        groupExpirationWorkItems[groupId] = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + groupDuration, execute: workItem)
     }
 
     private func scheduleRelease(for keyCode: UInt16, after duration: Double? = nil) {
-        releaseTasks[keyCode]?.cancel()
+        releaseWorkItems[keyCode]?.cancel()
 
         let duration = duration ?? releaseDuration
         guard duration > 0 else {
@@ -700,21 +688,17 @@ final class KeyDisplayModel {
             return
         }
 
-        let delay = UInt64(duration * 1_000_000_000)
-        releaseTasks[keyCode] = Task { @MainActor [weak self] in
-            do {
-                try await Task.sleep(nanoseconds: delay)
-            } catch {
-                return
-            }
-            guard let self, !Task.isCancelled, !self.pressedKeyCodes.contains(keyCode) else { return }
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self, !self.pressedKeyCodes.contains(keyCode) else { return }
             self.expire(keyCode)
         }
+        releaseWorkItems[keyCode] = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: workItem)
     }
 
     private func expire(_ keyCode: UInt16) {
-        releaseTasks[keyCode]?.cancel()
-        releaseTasks[keyCode] = nil
+        releaseWorkItems[keyCode]?.cancel()
+        releaseWorkItems[keyCode] = nil
         displayedKeys.removeAll { $0.keyCode == keyCode }
     }
 }

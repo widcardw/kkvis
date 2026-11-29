@@ -60,7 +60,7 @@ private final class KeyOverlayPresentation {
 final class KeyOverlayController {
     @ObservationIgnored private var panel: NSPanel?
     @ObservationIgnored private var presentation = KeyOverlayPresentation()
-    @ObservationIgnored private var pendingUpdateTask: Task<Void, Never>?
+    @ObservationIgnored private var pendingUpdateWorkItem: DispatchWorkItem?
     @ObservationIgnored private var defaultsObserver: NSObjectProtocol?
     /// 屏幕参数（visibleFrame 等）变化期间（进入/退出全屏、切换分辨率）暂停重定位，
     /// 避免面板在动画过程中来回跳动。动画结束后再对齐一次。
@@ -166,10 +166,11 @@ final class KeyOverlayController {
         configuration: KeyOverlayConfiguration,
         force: Bool = false
     ) {
-        pendingUpdateTask?.cancel()
+        // 用 DispatchWorkItem 合并更新，而不是每次按键都创建/取消一个 Task。
+        // Task + Task.sleep 在高频按键下会产生大量并发任务对象，CPU 开销明显。
+        pendingUpdateWorkItem?.cancel()
         if force {
-            // 模式切换等需要立刻生效的场景，跳过 16ms 节流。
-            pendingUpdateTask = nil
+            pendingUpdateWorkItem = nil
             update(
                 keys: keys,
                 groups: groups,
@@ -180,13 +181,10 @@ final class KeyOverlayController {
             )
             return
         }
-        pendingUpdateTask = Task { @MainActor [weak self] in
-            do {
-                try await Task.sleep(nanoseconds: 16_000_000)
-            } catch {
-                return
-            }
-            guard let self, !Task.isCancelled else { return }
+
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.pendingUpdateWorkItem = nil
             self.update(
                 keys: keys,
                 groups: groups,
@@ -195,8 +193,9 @@ final class KeyOverlayController {
                 stageIsHidden: stageIsHidden,
                 configuration: configuration
             )
-            self.pendingUpdateTask = nil
         }
+        pendingUpdateWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.016, execute: workItem)
     }
 
     func update(

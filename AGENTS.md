@@ -138,6 +138,10 @@
 - **UserDefaults 通知需过滤**：`didChangeNotification` 也会因系统写入（窗口 frame 等）触发，`refreshFromDefaultsIfConfigurationChanged()` 比对配置签名后才刷新，避免无谓的强制重绘。
 - 实测空闲 CPU 0.0–0.1%，Energy Impact Low。
 - 面板更新节流 16ms。
+- **定时器一律用 `DispatchWorkItem` + `asyncAfter`，不要用 `Task` + `Task.sleep`**：
+  高频按键时每次事件都会 cancel/新建 Task（释放计时、stage 清空、group 过期、面板节流），
+  Swift 并发任务对象有显著分配与调度开销，实测会让 CPU 明显偏高。
+  仅"屏幕参数变化合并"这种低频场景保留 Task。
 - **不要无条件 `setFrameOrigin`**：全屏切换会改变 `visibleFrame`（菜单栏/Dock 隐藏），
   每次更新都移动会让面板跳一下。`position()` 仅在位置变化 ≥ 0.5pt 时才移动。
 - **全屏/Dock 动画期间暂停重定位**：监听 `NSApplication.didChangeScreenParametersNotification`，
