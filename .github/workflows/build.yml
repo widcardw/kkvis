@@ -34,6 +34,24 @@ jobs:
           xcodebuild -version
           swift --version
 
+      # 工程必须以 Xcode 16 项目格式（objectVersion = 77）提交；
+      # 若被 Xcode 27 之类的工具改写成 100+（JSON 的 project.xcproj 或 objectVersion = 110），
+      # 这里直接给出明确原因，而不是让 xcodebuild 报 "future Xcode project file format"。
+      - name: Check project format
+        run: |
+          set -euo pipefail
+          if [ -f kkvis.xcodeproj/project.xcproj ]; then
+            echo "::error::Project is in the JSON project format (project.xcproj), only Xcode 27.2+ can read it."
+            echo "Re-convert to Xcode 16 format and set objectVersion = 77 (see AGENTS.md §9)."
+            exit 1
+          fi
+          OBJECT_VERSION=$(sed -n 's/^[[:space:]]*objectVersion = \([0-9]*\);/\1/p' kkvis.xcodeproj/project.pbxproj)
+          echo "objectVersion = $OBJECT_VERSION"
+          if [ "$OBJECT_VERSION" -gt 77 ]; then
+            echo "::error::objectVersion $OBJECT_VERSION is newer than Xcode 16 format (77); Xcode 26 on the runner cannot open it."
+            exit 1
+          fi
+
       - name: Build (Debug)
         run: |
           xcodebuild \
