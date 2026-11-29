@@ -60,6 +60,9 @@ private final class KeyOverlayPresentation {
 final class KeyOverlayController {
     @ObservationIgnored private var panel: NSPanel?
     @ObservationIgnored private var presentation = KeyOverlayPresentation()
+    /// 面板刷新合并间隔。30fps 足够按键显示，且把 SwiftUI 重绘次数直接减半。
+    /// （每次重绘的成本主要在 SwiftUI 视图树更新，而不是我们的计算。）
+    private static let updateInterval: TimeInterval = 0.033
     @ObservationIgnored private var pendingUpdateWorkItem: DispatchWorkItem?
     @ObservationIgnored private var defaultsObserver: NSObjectProtocol?
     @ObservationIgnored private var defaultsRefreshWorkItem: DispatchWorkItem?
@@ -212,7 +215,7 @@ final class KeyOverlayController {
             )
         }
         pendingUpdateWorkItem = workItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.016, execute: workItem)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.updateInterval, execute: workItem)
     }
 
     func update(
