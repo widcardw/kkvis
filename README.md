@@ -55,6 +55,31 @@ xcodebuild -project kkvis.xcodeproj -scheme kkvis \
   -configuration Debug -destination 'platform=macOS' build
 ```
 
+### 签名配置
+
+仓库中的 project 保留了一个 `DEVELOPMENT_TEAM`（原作者的 Team ID），用于让原作者本机调试时
+签名稳定 —— 否则每次重新编译 macOS 都会把 App 当成新程序，需要重新授予「输入监控」权限。
+
+如果你不是原作者，**请改成自己的签名设置**，否则会因找不到对应证书而构建失败。任选其一：
+
+- **Xcode 界面**：选中 `kkvis` target → Signing & Capabilities → 勾选 *Automatically manage signing*
+  并选择你自己的 Team（没有付费账号可以用免费的 Personal Team）。
+- **命令行**：构建时覆盖配置，无需改动仓库文件：
+
+  ```bash
+  xcodebuild -project kkvis.xcodeproj -scheme kkvis \
+    -configuration Debug -destination 'platform=macOS' \
+    CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM=<你的TeamID> build
+  ```
+
+  或者完全不签名（能运行，但每次重新编译都要重新授权输入监控）：
+
+  ```bash
+  xcodebuild -project kkvis.xcodeproj -scheme kkvis \
+    -configuration Debug -destination 'platform=macOS' \
+    CODE_SIGNING_ALLOWED=NO build
+  ```
+
 ## 发布
 
 在 GitHub 上创建 Release（基于新 tag）时，Actions 会自动构建 Release 版本、打 ad-hoc 签名并上传 zip 到该 Release。日常 push / PR 不会触发构建。
