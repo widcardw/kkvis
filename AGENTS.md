@@ -119,6 +119,11 @@
 - 关闭设置窗口 → 隐藏而非销毁：`AppDelegate.installCloseToHide` 用 `WindowDelegateProxy` 转发原 delegate 并拦截 `windowShouldClose`，返回 false + `orderOut`。
 - `KeyOverlayController` 在设置窗口首次出现时订阅 `KeyDisplayModel` 的状态变化；浮层刷新不依赖设置窗口持续打开。
 - 主窗口**禁止全屏**：`collectionBehavior` 去 `.fullScreenPrimary` 加 `.fullScreenNone`、禁用 zoom 按钮，并删除菜单「进入全屏幕」项。
+  - 窗口只配置一次（`configuredWindows` 集合去重）：重复改 `collectionBehavior` / 按钮状态会在布局期触发
+    `layoutSubtreeIfNeeded on a view which is already being laid out`。
+- **`ENABLE_APP_INTENTS_METADATA_GENERATION = NO`**：App 不使用 App Intents，关掉后启动时不再输出
+  `connection to service named com.apple.linkd.autoShortcut` 系列日志。
+- `com.apple.controlcenter` / `FBSWorkspaceScenesClient` 相关日志在别的 App 全屏时出现，属系统噪音，与本项目无关。
 - `stageMaxCharacters == 30 → 100` 的历史迁移用 `overlay.stageMaxCharactersMigrated` 标记，只执行一次。
 
 ---
