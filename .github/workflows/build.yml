@@ -2,55 +2,37 @@ name: Build
 
 on:
   # 只在发布 Release 时构建一次并挂载附件。
-  # 日常 push / PR / 打 tag 都不触发，避免频繁占用 CI。
+  # 日常 push / PR 不触发，避免频繁占用 CI。
   release:
     types: [published]
+  # 打 tag 只做 Debug 构建验证（不打包、不上传），便于发版前确认 CI 可编译。
+  push:
+    tags:
+      - "v*"
   # 需要在 Actions 页面手动跑一次构建时用（不做任何上传）。
   workflow_dispatch:
 
 permissions:
   contents: write
 
+env:
+  # 工程是 Xcode 27 项目格式（含 AppIcon.icon），必须使用 Xcode 27。
+  XCODE_APP: /Applications/Xcode_27.2.app
+
 jobs:
   build:
     name: Build macOS app
-    # macos-14 已于 2026-11 退役；macos-15 提供 Xcode 26.x（编译 .icon 资源所需）。
-    runs-on: macos-15
+    # Xcode 27 只提供在 arm64 的 macOS 27 镜像上（xcode-27），Intel 镜像没有。
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
 
       - name: Select Xcode
         run: |
           set -euo pipefail
-          # 项目使用 Xcode 16 项目格式（含同步文件夹），Xcode 16+ 均可打开。
-          # 优先选最新 Xcode 26.x，以便编译 Icon Composer 的 .icon 资源（否则无图标）。
-          XCODE_APP=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
-          if [ -z "$XCODE_APP" ]; then
-            echo "No Xcode 26 found; using default Xcode."
-            XCODE_APP=/Applications/Xcode.app
-          fi
-          echo "Using $XCODE_APP"
           sudo xcode-select -s "$XCODE_APP"
           xcodebuild -version
           swift --version
-
-      # 工程必须以 Xcode 16 项目格式（objectVersion = 77）提交；
-      # 若被 Xcode 27 之类的工具改写成 100+（JSON 的 project.xcproj 或 objectVersion = 110），
-      # 这里直接给出明确原因，而不是让 xcodebuild 报 "future Xcode project file format"。
-      - name: Check project format
-        run: |
-          set -euo pipefail
-          if [ -f kkvis.xcodeproj/project.xcproj ]; then
-            echo "::error::Project is in the JSON project format (project.xcproj), only Xcode 27.2+ can read it."
-            echo "Re-convert to Xcode 16 format and set objectVersion = 77 (see AGENTS.md §9)."
-            exit 1
-          fi
-          OBJECT_VERSION=$(sed -n 's/^[[:space:]]*objectVersion = \([0-9]*\);/\1/p' kkvis.xcodeproj/project.pbxproj)
-          echo "objectVersion = $OBJECT_VERSION"
-          if [ "$OBJECT_VERSION" -gt 77 ]; then
-            echo "::error::objectVersion $OBJECT_VERSION is newer than Xcode 16 format (77); Xcode 26 on the runner cannot open it."
-            exit 1
-          fi
 
       - name: Build (Debug)
         run: |

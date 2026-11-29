@@ -27,7 +27,7 @@ KKvis 会在桌面上浮层实时显示你按下的每一个键，并支持三�
 ## 系统要求
 
 - macOS 14.0 或更高版本
-- Xcode 15 或更高版本（构建）
+- Xcode 27.2（构建；工程使用 Xcode 27 项目格式，旧版 Xcode 打不开）
 
 ## 安装
 
@@ -83,6 +83,8 @@ xcodebuild -project kkvis.xcodeproj -scheme kkvis \
 ## 发布
 
 在 GitHub 上创建 Release（基于新 tag）时，Actions 会自动构建 Release 版本、打 ad-hoc 签名并上传 zip 到该 Release。日常 push / PR 不会触发构建。
+
+推 `v*` tag（如 `v0.0.6`）会先跑一次 Debug 构建做验证，不打包也不上传；验证通过后，再基于这个 tag 创建 Release 即开始正式构建并上传附件。
 
 ## 隐私
 

@@ -3,7 +3,7 @@
 	archiveVersion = 1;
 	classes = {
 	};
-	objectVersion = 77;
+	objectVersion = 110;
 	objects = {
 
 /* Begin PBXFileReference section */
@@ -72,7 +72,7 @@
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
 				LastSwiftUpdateCheck = 2700;
-				LastUpgradeCheck = 2600;
+				LastUpgradeCheck = 2700;
 			};
 			buildConfigurationList = 510FF1FE2A7D6F2478F82E4B /* Build configuration list for PBXProject "kkvis" */;
 			developmentRegion = en;
@@ -84,7 +84,7 @@
 			);
 			mainGroup = 59DA6A1E797CB114F504AD30;
 			minimizedProjectReferenceProxies = 1;
-			preferredProjectObjectVersion = 77;
+			preferredProjectObjectVersion = 110;
 			productRefGroup = 36B8C7CE2E55056AC3DA4C35 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -176,11 +176,11 @@
 		695537B4418B5A5981BA2BDD /* Release configuration for PBXNativeTarget "kkvis" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = kkvis;
-				ENABLE_APP_INTENTS_METADATA_GENERATION = NO;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = F7F6997ZNJ;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = F7F6997ZNJ;
+				ENABLE_APP_INTENTS_METADATA_GENERATION = NO;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SELECTED_FILES = readonly;
@@ -287,11 +287,11 @@
 		A1EC03A24D829A9A11702C66 /* Debug configuration for PBXNativeTarget "kkvis" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = kkvis;
-				ENABLE_APP_INTENTS_METADATA_GENERATION = NO;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = F7F6997ZNJ;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = F7F6997ZNJ;
+				ENABLE_APP_INTENTS_METADATA_GENERATION = NO;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SELECTED_FILES = readonly;

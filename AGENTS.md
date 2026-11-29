@@ -168,14 +168,27 @@
 | `KeycapsOverlayView.swift` / `GroupedOverlayView.swift` / `StageOverlayView.swift` | 三种模式视图 |
 | `StatusBarController.swift` | 菜单栏图标与菜单 |
 
-项目使用 `project.pbxproj`（Xcode 16 项目格式，`objectVersion = 77`），源目录采用 `PBXFileSystemSynchronizedRootGroup`（`path = kkvis`）同步，新增 `.swift` 无需修改项目文件。
+项目使用 `project.pbxproj`（**Xcode 27 项目格式，`objectVersion = 110`**），源目录采用 `PBXFileSystemSynchronizedRootGroup`（`path = kkvis`）同步，新增 `.swift` 无需修改项目文件。
 
-> 项目最初由 Xcode 27.2 创建为 JSON 格式（`project.xcproj`），该格式仅 Xcode 27.2+ 可读，导致 CI（Xcode 26）无法打开。已用 `xcodebuild -convert-project "Xcode 16.0" -project kkvis.xcodeproj` 转回 pbxproj。
-> 若以后回到 JSON 格式，务必确认 CI runner 的 Xcode 版本支持（macos-15 默认仅 26.x）。
-> **`objectVersion` 必须保持 77（Xcode 16 格式）**：`-convert-project "Xcode 16.0"` 在 Xcode 27.2 上实际写出的是 `objectVersion = 110`（Xcode 27 格式），CI（Xcode 26）会报
-> `cannot be opened because it is in a future Xcode project file format (110)`。用 Xcode 27 打开工程时，Inspector 里的 `Project Format` 也要选 `Xcode 16.0-compatible`；
-> 若看到升级提示 / `LastUpgradeCheck` 被改成 2700 或 `objectVersion` 又变成 110，手动改回 77 / 2600 再提交。
-> 本地只装了 Xcode 27 时，无法完整编译验证（报 `external macro implementation type 'ObservationMacros.ObservableMacro' could not be found`），以 CI 的 Xcode 26 构建结果为准。
+> **工具链统一为 Xcode 27.2**：本地开发、CI（`runs-on: xcode-27`，arm64 macOS 27 镜像，固定 `/Applications/Xcode_27.2.app`）都是 27.2。
+> 不再维护 Xcode 26 兼容：工程格式、`.icon` 编译、CI 命令都按 Xcode 27 走，不要为旧版 Xcode / 旧 macOS 加分支或兜底。
+> 工程格式由 Xcode 27.2 管理（`LastUpgradeCheck = 2700`）；不要再手动改成 77 / 2600 之类去迁就旧版 Xcode。
+> 需要整体迁移格式时用：`xcodebuild -convert-project "Xcode 27.0" -project kkvis.xcodeproj`。
+> （JSON 的 `project.xcproj` 格式只能在 Xcode 27.2+ 的图形界面切换，命令行转换只产出 pbxproj。）
+
+**App 图标**：
+
+- 图标源是 `kkvis/AppIcon.icon`（Icon Composer，macOS 26 Liquid Glass 样式），与 `Assets.xcassets` 一起交给 actool 编译。
+  工程所有目标的 `MACOSX_DEPLOYMENT_TARGET = 14.0`，编译时会额外生成 `.icns` 回退，旧系统显示扁平图标。
+- `kkvis/Assets.xcassets/AppIcon.appiconset/` 是给旧系统准备的回退图标（`kkvis.icns` + `icon_256.png`），
+  `ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon`。
+- 改了 `.icon` 后重新导出回退图标：
+  ```bash
+  xcrun actool kkvis/AppIcon.icon --compile /tmp/icon-out --app-icon kkvis --platform macosx \
+    --minimum-deployment-target 14.0 --output-partial-info-plist /tmp/icon-out/p.plist --errors --warnings
+  cp /tmp/icon-out/kkvis.icns kkvis/Assets.xcassets/AppIcon.appiconset/kkvis.icns
+  sips -s format png /tmp/icon-out/kkvis.icns --out kkvis/Assets.xcassets/AppIcon.appiconset/icon_256.png
+  ```
 
 ---
 
