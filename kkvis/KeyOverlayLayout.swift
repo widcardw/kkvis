@@ -16,6 +16,7 @@ enum KeyOverlayLayout {
     /// 解析浮层应显示在哪块屏幕上。
     /// - `followMouse`：鼠标所在屏幕；找不到（鼠标不在任何屏上）时回退主显示器。
     /// - `screen(name:)`：按名字匹配；该屏已断开时回退主显示器。
+    @MainActor
     static func resolveScreen(
         target: OverlayScreenTarget,
         mouseLocation: NSPoint = NSEvent.mouseLocation
@@ -25,16 +26,36 @@ enum KeyOverlayLayout {
 
         switch target {
         case .followMouse:
+            // 鼠标仍停留在上次命中的屏幕时，直接复用（避免遍历 + frame 比较）。
+            if let cached = cachedScreen, screens.contains(where: { $0 === cached }),
+               cached.frame.contains(mouseLocation) {
+                return cached
+            }
             if let hit = screens.first(where: { $0.frame.contains(mouseLocation) }) {
+                cachedScreen = hit
                 return hit
             }
             return mainScreen
         case .screen(let id):
+            // displayID 需要读 NSScreen.deviceDescription（字典构造），
+            // 先用上次命中的屏幕做对象同一性命中，避免每次 update 都查一遍。
+            if let cached = cachedScreen, screens.contains(where: { $0 === cached }), cached.displayID == id {
+                return cached
+            }
             if let matched = screens.first(where: { $0.displayID == id }) {
+                cachedScreen = matched
                 return matched
             }
             return mainScreen
         }
+    }
+
+    /// 上次解析命中的屏幕（快速命中用）。屏幕配置变化时需置空。
+    @MainActor private static var cachedScreen: NSScreen?
+
+    /// 屏幕参数变化时调用，清除缓存。
+    @MainActor static func invalidateScreenCache() {
+        cachedScreen = nil
     }
 
 
@@ -199,23 +220,61 @@ enum KeyOverlayLayout {
         return width
     }
 
+    /// 单个字符的宽度缓存：文字测量（NSString.size）是高频按键时的主要开销之一，
+    /// 相同字符/字号/字体/徽章数直接复用结果。
+    private struct KeyWidthCacheKey: Hashable {
+        let label: String
+        let fontSize: CGFloat
+        let fallbackFamily: String
+        let pressCount: Int
+    }
+
+    private static var keyWidthCache: [KeyWidthCacheKey: CGFloat] = [:]
+    private static let keyWidthCacheLimit = 256
+
     static func keyItemWidth(
         for key: DisplayedKey,
         characterMode: KeyCharacterMode,
         fontSize: CGFloat,
         fallbackFontFamily: String
     ) -> CGFloat {
+        let label = KeyLabel.name(for: key, mode: characterMode)
+        let cacheKey = KeyWidthCacheKey(
+            label: label,
+            fontSize: fontSize,
+            fallbackFamily: fallbackFontFamily,
+            pressCount: min(key.pressCount, 99)
+        )
+        if let cached = keyWidthCache[cacheKey] {
+            return cached
+        }
+        let width = measureKeyItemWidth(label: label, pressCount: key.pressCount,
+                                        fontSize: fontSize, fallbackFontFamily: fallbackFontFamily)
+        if keyWidthCache.count >= keyWidthCacheLimit { keyWidthCache.removeAll(keepingCapacity: false) }
+        keyWidthCache[cacheKey] = width
+        return width
+    }
+
+    private static func measureKeyItemWidth(
+        label: String,
+        pressCount: Int,
+        fontSize: CGFloat,
+        fallbackFontFamily: String
+    ) -> CGFloat {
         let font = KeyOverlayFont.nsFont(size: fontSize, weight: .semibold, fallbackFamily: fallbackFontFamily)
-        let labelWidth = (KeyLabel.name(for: key, mode: characterMode) as NSString)
-            .size(withAttributes: [.font: font])
-            .width
-        guard key.pressCount >= 2 else { return labelWidth }
+        let labelWidth = (label as NSString).size(withAttributes: [.font: font]).width
+        guard pressCount >= 2 else { return labelWidth }
 
         let badgeFont = KeyOverlayFont.badgeNSFont(size: max(9, fontSize * 0.58), weight: .bold)
-        let badgeWidth = ("×\(key.pressCount)" as NSString)
+        let badgeWidth = ("×\(pressCount)" as NSString)
             .size(withAttributes: [.font: badgeFont])
             .width
         return labelWidth + badgeWidth + 3
+    }
+
+    /// 配置变化（字号、字符模式、字体）时清空宽度缓存。
+    static func invalidateKeyWidthCache() {
+        keyWidthCache.removeAll(keepingCapacity: false)
     }
 
     static func verticalBubblePadding(configuration: KeyOverlayConfiguration) -> CGFloat {

@@ -62,6 +62,7 @@ final class KeyOverlayController {
     @ObservationIgnored private var presentation = KeyOverlayPresentation()
     @ObservationIgnored private var pendingUpdateWorkItem: DispatchWorkItem?
     @ObservationIgnored private var defaultsObserver: NSObjectProtocol?
+    @ObservationIgnored private var defaultsRefreshWorkItem: DispatchWorkItem?
     /// 屏幕参数（visibleFrame 等）变化期间（进入/退出全屏、切换分辨率）暂停重定位，
     /// 避免面板在动画过程中来回跳动。动画结束后再对齐一次。
     @ObservationIgnored private var screenChangeCoalesceTask: Task<Void, Never>?
@@ -90,9 +91,20 @@ final class KeyOverlayController {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.refreshFromDefaultsIfConfigurationChanged()
+                self?.scheduleDefaultsRefresh()
             }
         }
+    }
+
+    /// UserDefaults 通知可能成串到达（系统写窗口 frame 等），合并到一次刷新。
+    private func scheduleDefaultsRefresh() {
+        defaultsRefreshWorkItem?.cancel()
+        let workItem = DispatchWorkItem { [weak self] in
+            self?.defaultsRefreshWorkItem = nil
+            self?.refreshFromDefaultsIfConfigurationChanged()
+        }
+        defaultsRefreshWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: workItem)
     }
 
     /// UserDefaults 的通知也会被系统写入（窗口 frame 等）频繁触发，
@@ -342,6 +354,7 @@ final class KeyOverlayController {
     }
 
     private func handleScreenParametersChanged() {
+        KeyOverlayLayout.invalidateScreenCache()
         isScreenAnimating = true
         screenChangeCoalesceTask?.cancel()
         screenChangeCoalesceTask = Task { @MainActor [weak self] in
