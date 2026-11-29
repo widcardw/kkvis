@@ -101,3 +101,19 @@
 
 "显示器 %d" = "Display %d";
 "主屏幕" = "Main";
+"显示" = "Display";
+"外观" = "Appearance";
+"关于" = "About";
+"键帽外观" = "Keycap appearance";
+"自定义键帽颜色和按下时的立体效果" = "Customize keycap colors and the pressed depth effect";
+"关于 KKvis" = "About KKvis";
+"项目与版本信息" = "Project and version information";
+"版本 %@" = "Version %@";
+"项目主页" = "Project website";
+"发布页面" = "Releases";
+"MIT 许可证" = "MIT License";
+"隐私说明" = "Privacy";
+"按键事件仅用于绘制屏幕上的按键显示" = "Key events are used only to draw the on-screen key display";
+
+"键帽设置" = "Keycap settings";
+"松开后保留一段时间，可自定义配色与按下时的立体效果" = "Keep keycaps briefly after release; customize colors and the pressed depth effect";

@@ -84,27 +84,48 @@ struct ContentView: View {
     }
 
     var settingsContent: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+        TabView {
+            settingsTab {
                 header
-                languageSection
                 statusSection
                 displayStyleSection
-                appearanceSection
                 if displayStyleRawValue == KeyDisplayStyle.grouped.rawValue {
                     groupedSettingsSection
                 }
                 if displayStyleRawValue == KeyDisplayStyle.stage.rawValue {
                     stageSettingsSection
                 }
-                characterModeSection
                 if displayStyleRawValue == KeyDisplayStyle.keycaps.rawValue {
                     keycapsSettingsSection
                 }
                 positionSection
-                disclaimerSection
             }
-            .padding(26)
+            .tabItem {
+                Label("显示", systemImage: "keyboard")
+            }
+
+            settingsTab {
+                languageSection
+                appearanceSection
+                characterModeSection
+            }
+            .tabItem {
+                Label("外观", systemImage: "paintpalette")
+            }
+
+            settingsTab {
+                aboutSection
+            }
+            .tabItem {
+                Label("关于", systemImage: "info.circle")
+            }
+        }
+    }
+
+    func settingsTab<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22, content: content)
+                .padding(26)
         }
     }
 
@@ -456,7 +477,7 @@ struct ContentView: View {
 
     var keycapsSettingsSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            sectionHeading("按键停留", subtitle: "松开后保留；快速输入时自动替换为最新按键")
+            sectionHeading("键帽设置", subtitle: "松开后保留一段时间，可自定义配色与按下时的立体效果")
 
             settingSlider(
                 "松开后显示",
@@ -469,6 +490,9 @@ struct ContentView: View {
                 ),
                 step: 0.1
             )
+
+            Divider().opacity(0.3)
+
             HStack(spacing: 12) {
                 Text("键帽配色")
                     .font(.subheadline)
@@ -490,9 +514,71 @@ struct ContentView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+        }
+        .padding(16)
+        .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    var aboutSection: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 14) {
+                Image(systemName: "keyboard")
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 54, height: 54)
+                    .background(
+                        LinearGradient(
+                            colors: [Color.accentColor, Color.accentColor.opacity(0.62)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        in: RoundedRectangle(cornerRadius: 16)
+                    )
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("KKvis")
+                        .font(.system(size: 24, weight: .bold))
+                    Text("为演示与录屏实时展示键盘操作")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Text("版本 \(appVersion)")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 12) {
+                sectionHeading("关于 KKvis", subtitle: "项目与版本信息")
+                if let projectURL = URL(string: "https://github.com/widcardw/kkvis") {
+                    Link(destination: projectURL) {
+                        Label("项目主页", systemImage: "link")
+                    }
+                }
+                if let releasesURL = URL(string: "https://github.com/widcardw/kkvis/releases") {
+                    Link(destination: releasesURL) {
+                        Label("发布页面", systemImage: "arrow.down.circle")
+                    }
+                }
+                if let licenseURL = URL(string: "https://github.com/widcardw/kkvis/blob/main/LICENSE") {
+                    Link(destination: licenseURL) {
+                        Label("MIT 许可证", systemImage: "doc.text")
+                    }
+                }
+            }
+            .padding(16)
+            .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
+
+            VStack(alignment: .leading, spacing: 10) {
+                sectionHeading("隐私说明", subtitle: "按键事件仅用于绘制屏幕上的按键显示")
+                disclaimerSection
+            }
             .padding(16)
             .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
         }
+    }
+
+    var appVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
     }
 
     var positionSection: some View {

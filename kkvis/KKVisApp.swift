@@ -140,13 +140,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     /// 设置页是固定尺寸的工具窗口，禁止进入全屏。
+    /// 已处理过的窗口，避免每次 didBecomeMain / 全屏切换都重复设置。
+    /// 重复改 collectionBehavior 与按钮状态会在布局过程中触发
+    /// "layoutSubtreeIfNeeded on a view which is already being laid out"。
+    private var configuredWindows: Set<ObjectIdentifier> = []
+
     private func disableFullScreen(for window: NSWindow?) {
         let targets = window.map { [$0] } ?? NSApp.windows
         for target in targets where !(target is NSPanel) {
-            // 推迟到下一轮 runloop：didBecomeMain 可能在布局过程中触发，
-            // 直接改 collectionBehavior / 按钮状态会引发
-            // "layoutSubtreeIfNeeded on a view which is already being laid out"。
-            DispatchQueue.main.async {
+            let id = ObjectIdentifier(target)
+            if configuredWindows.contains(id) {
+                // 已配置过：只确保仍不允许全屏，不再动按钮。
+                if !target.collectionBehavior.contains(.fullScreenNone) {
+                    target.collectionBehavior.remove([.fullScreenPrimary, .fullScreenAuxiliary])
+                    target.collectionBehavior.insert(.fullScreenNone)
+                }
+                continue
+            }
+
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !self.configuredWindows.contains(id) else { return }
+                self.configuredWindows.insert(id)
                 target.collectionBehavior.remove([.fullScreenPrimary, .fullScreenAuxiliary])
                 target.collectionBehavior.insert(.fullScreenNone)
                 target.standardWindowButton(.zoomButton)?.isEnabled = false
