@@ -82,9 +82,31 @@ xcodebuild -project kkvis.xcodeproj -scheme kkvis \
 
 ## 发布
 
-在 GitHub 上创建 Release（基于新 tag）时，Actions 会自动构建 Release 版本、打 ad-hoc 签名并上传 zip 到该 Release。日常 push / PR 不会触发构建。
+版本号由 **tag 决定**，不需要改工程文件：workflow 会读取 tag（`v0.0.7`）并注入
+`MARKETING_VERSION=0.0.7`、`CURRENT_PROJECT_VERSION=7` 后构建。
 
-推 `v*` tag（如 `v0.0.6`）会先跑一次 Debug 构建做验证，不打包也不上传；验证通过后，再基于这个 tag 创建 Release 即开始正式构建并上传附件。
+在 `main` 上（工作区干净、已同步）执行：
+
+```bash
+scripts/release.sh 0.0.7
+```
+
+脚本会创建 `v0.0.7` 的 annotated tag 并推送。之后：
+
+1. 等 tag 触发的「Build」里的 **Debug 验证**通过（不打包、不上传）：<https://github.com/widcardw/kkvis/actions>
+2. GitHub → Releases → *Draft a new release* → 选已有 tag `v0.0.7` → 填写说明 → **Publish release**
+3. Publish 触发正式构建，自动把 `kkvis-v0.0.7.zip` 和 `checksum.txt` 上传到该 Release
+
+用 `gh` 的话，第 1、2 步可以这样：
+
+```bash
+gh run watch --workflow build.yml
+gh release create v0.0.7 --title v0.0.7 --generate-notes
+```
+
+只想先建 tag 不推送、或想手工打 tag，用 `scripts/release.sh 0.0.7 --dry-run`，
+或直接 `git tag -a v0.0.7 -m "Release version v0.0.7" && git push origin v0.0.7`。
+日常 push / PR 不会触发构建。
 
 ## 隐私
 
