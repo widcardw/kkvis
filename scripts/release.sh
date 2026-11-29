@@ -74,7 +74,7 @@ git push origin "$TAG"
 REPO=$(git remote get-url origin | sed -E 's#^(git@|https://)github.com[:/]##; s#\.git$##')
 cat <<EOF
 
-==> 已推送 $TAG。
+==> 已推送 ${TAG}。
 
 下一步（手动）：
   1. 等 tag 触发的 Debug 验证通过：
