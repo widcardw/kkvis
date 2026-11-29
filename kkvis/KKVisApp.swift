@@ -65,7 +65,7 @@ import SwiftUI
 import AppKit
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// 由 App 注入：启动完成后才允许创建浮层 NSPanel。
     var onReady: (() -> Void)?
 
@@ -113,16 +113,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// 把"关闭"改成"隐藏"，让设置窗口的视图状态得以保留。
     /// 用 windowShouldClose 返回 false + orderOut，而不是真正关闭。
+    /// 用 AppDelegate 自己当窗口 delegate。
+    /// 只额外实现 windowShouldClose（关闭 -> 隐藏），其余不实现 ——
+    /// SwiftUI 的 Window 场景并不依赖 delegate 回调来维持功能，
+    /// 之前的代理转发在 Swift 下会因无法建立完整转发链而崩溃。
     private func installCloseToHide(on window: NSWindow) {
         guard !(window is NSPanel) else { return }
         guard window.delegate !== self else { return }
-        // 包一层原始 delegate，避免覆盖 SwiftUI 自己设置的行为。
-        let proxy = WindowDelegateProxy(original: window.delegate)
-        window.delegate = proxy
-        windowDelegates[ObjectIdentifier(window)] = proxy
+        window.delegate = self
     }
 
-    private var windowDelegates: [ObjectIdentifier: WindowDelegateProxy] = [:]
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        // 关闭 -> 隐藏，保留视图状态（浮层订阅已在 App 层，与此无关）。
+        sender.orderOut(nil)
+        return false
+    }
 
     @objc private func handleMenuChange(_ notification: Notification) {
         // 只处理主菜单树内的变化，避免递归过深。
@@ -137,10 +142,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func disableFullScreen(for window: NSWindow?) {
         let targets = window.map { [$0] } ?? NSApp.windows
         for target in targets where !(target is NSPanel) {
-            // 先清掉所有全屏相关位，再标记为不支持全屏。
-            target.collectionBehavior.remove([.fullScreenPrimary, .fullScreenAuxiliary])
-            target.collectionBehavior.insert(.fullScreenNone)
-            target.standardWindowButton(.zoomButton)?.isEnabled = false
+            // 推迟到下一轮 runloop：didBecomeMain 可能在布局过程中触发，
+            // 直接改 collectionBehavior / 按钮状态会引发
+            // "layoutSubtreeIfNeeded on a view which is already being laid out"。
+            DispatchQueue.main.async {
+                target.collectionBehavior.remove([.fullScreenPrimary, .fullScreenAuxiliary])
+                target.collectionBehavior.insert(.fullScreenNone)
+                target.standardWindowButton(.zoomButton)?.isEnabled = false
+            }
         }
     }
 
@@ -161,34 +170,4 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-/// 转发所有 NSWindowDelegate 调用给原始 delegate，只拦截 windowShouldClose 改为隐藏。
-@MainActor
-private final class WindowDelegateProxy: NSObject, NSWindowDelegate {
-    private weak var original: NSWindowDelegate?
-
-    init(original: NSWindowDelegate?) {
-        self.original = original
-    }
-
-    func windowShouldClose(_ sender: NSWindow) -> Bool {
-        // 原始 delegate 若明确拒绝则尊重它。
-        if let original, original.responds(to: #selector(NSWindowDelegate.windowShouldClose(_:))),
-           original.windowShouldClose?(sender) == false {
-            return false
-        }
-        sender.orderOut(nil)
-        return false
-    }
-
-    override func responds(to aSelector: Selector!) -> Bool {
-        super.responds(to: aSelector) || (original?.responds(to: aSelector) ?? false)
-    }
-
-    override func forwardingTarget(for aSelector: Selector!) -> Any? {
-        if original?.responds(to: aSelector) == true {
-            return original
-        }
-        return super.forwardingTarget(for: aSelector)
-    }
-}
 #endif
