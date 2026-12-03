@@ -32,6 +32,10 @@
 "字体与键帽外观" = "Font and keycap appearance";
 "所选字体优先显示，缺字时回退到 system-ui" = "Use the selected font first, falling back to system-ui for missing glyphs";
 "首选字体" = "Preferred font";
+"推荐字体" = "Recommended";
+"中文字体" = "Chinese fonts";
+"其它字体" = "Other fonts";
+"字体已失效" = "Font unavailable";
 "字体大小" = "Font size";
 "内边距" = "Padding";
 "键帽间距" = "Keycap spacing";

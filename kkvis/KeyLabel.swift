@@ -1,6 +1,7 @@
 #if os(macOS)
 import AppKit
 import SwiftUI
+import CoreText
 
 enum KeyOverlayFont {
     private struct CacheKey: Hashable {
@@ -16,23 +17,77 @@ enum KeyOverlayFont {
     /// （字体创建本身很便宜，命中率主要来自稳定字号下的重复调用）。
     private static let maxCacheEntries = 32
 
-    static let fallbackFamilies: [String] = {
-        let familyHints = ["pingfang", "songti", "heiti", "kaiti", "hiragino", "noto", "source han", "wenquanyi", "lxgw"]
-        let availableFamilies = NSFontManager.shared.availableFontFamilies
-        let matchingFamilies = availableFamilies.filter { family in
-            familyHints.contains { family.localizedCaseInsensitiveContains($0) }
+    /// 系统内置、且适合显示按键的字体家族，在"推荐字体"分组里置顶（PingFang SC 永远第一）。
+    nonisolated static let builtInFamilies: Set<String> = ["PingFang SC", "Helvetica Neue", "SF Pro"]
+
+    /// 中文字体家族名关键字。只用于追加"推荐字体"（常见中文字体），不用于把"全部字体"过滤成子集。
+    nonisolated static let cjkFamilyHints: [String] = [
+        "pingfang", "songti", "heiti", "kaiti", "hiragino", "noto sans cjk", "noto serif cjk",
+        "source han", "wenquanyi", "lxgw", "sarasa", "黑", "宋", "楷", "仿", "思源", "冬青", "方正"
+    ]
+
+    /// 判定"中文字体"用的探测字符：常用汉字。只要有一个字没有字形，就认为它不是中文字体。
+    nonisolated private static let chineseProbeCharacters = "的中是国人不一有大年在和"
+
+    /// 常见中文字体候选，界面"推荐字体"分组由它 + 内置字体组成。
+    /// 按名字关键字筛选（不做字形探测），所以"中文字体"分组里仍可能出现名字没提示词的家族。
+    nonisolated static let fallbackFamilies: [String] = {
+        let matchingFamilies = NSFontManager.shared.availableFontFamilies.filter { family in
+            cjkFamilyHints.contains { family.localizedCaseInsensitiveContains($0) }
         }
-        return (matchingFamilies + ["PingFang SC"]).reduce(into: [String]()) { result, family in
-            if !result.contains(family) {
-                result.append(family)
+        return sortFamilies(matchingFamilies)
+    }()
+
+    /// 系统中所有可用字体家族（含用户安装的字体），按本地化顺序排序。
+    /// 注意：`availableFontFamilies` 只枚举"家族"（一个家族内的 Regular/Bold/Italic 等
+    /// face 不会单独出现）；安装后新增的字体需要重启 App 才会出现在这里。
+    nonisolated static func allFamilies() -> [String] {
+        sortFamilies(NSFontManager.shared.availableFontFamilies.filter(isPickableFamily))
+    }
+
+    /// 字体家族是否真的可用于绘制：空、以 "." 开头的私有家族（系统内部 alias）排除。
+    nonisolated static func isPickableFamily(_ family: String) -> Bool {
+        let trimmed = family.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !trimmed.isEmpty && !trimmed.hasPrefix(".")
+    }
+
+    /// 按本地化（自然）顺序排序并去重；内置字体置顶，其中 PingFang SC 永远第一。
+    nonisolated static func sortFamilies(_ families: some Sequence<String>) -> [String] {
+        var seen = Set<String>()
+        let unique = families.filter { seen.insert($0).inserted }
+        let sorted = unique.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        let builtIn = sorted.filter { builtInFamilies.contains($0) }
+        return builtIn.filter { $0 == "PingFang SC" }
+            + builtIn.filter { $0 != "PingFang SC" }
+            + sorted.filter { !builtInFamilies.contains($0) }
+    }
+
+    /// 按字形判断字体是否覆盖常用汉字，也就是"中文字体"。
+    /// 不能只靠家族名关键字：`Hannotate SC`、`HarmonyOS Sans SC`、`思源黑体` 这类名字里
+    /// 不一定有提示词，而 `Noto Sans Batak` 之类只沾了 "noto" 的并不是中文字体。
+    nonisolated static func coversChinese(_ family: String) -> Bool {
+        let descriptor = CTFontDescriptorCreateWithAttributes(
+            [kCTFontFamilyNameAttribute: family] as CFDictionary
+        )
+        let font = CTFontCreateWithFontDescriptor(descriptor, 12, nil)
+        for character in chineseProbeCharacters {
+            let units = Array(character.utf16)
+            var glyphs = [CGGlyph](repeating: 0, count: units.count)
+            guard CTFontGetGlyphsForCharacters(font, units, &glyphs, units.count),
+                  glyphs.allSatisfy({ $0 != 0 }) else {
+                return false
             }
         }
-        .sorted {
-            if $0 == "PingFang SC" { return true }
-            if $1 == "PingFang SC" { return false }
-            return $0.localizedStandardCompare($1) == .orderedAscending
-        }
-    }()
+        return true
+    }
+
+    /// "全部字体"分组里按首字母归组的键：A–Z，非拉丁字母/数字等其它归入 "#"。
+    nonisolated static func indexKey(for family: String) -> String {
+        // 取第一个字母，忽略开头的空白/符号（"2x Studio" → "#"，"《X》" → "X"）。
+        guard let first = family.unicodeScalars.first(where: CharacterSet.letters.contains) else { return "#" }
+        guard first.isASCII else { return "#" }
+        return String(Character(first)).uppercased()
+    }
 
     static func font(size: CGFloat, weight: NSFont.Weight, fallbackFamily: String) -> Font {
         let key = CacheKey(size: size, weight: weight.rawValue, fallbackFamily: fallbackFamily)
@@ -77,6 +132,58 @@ enum KeyOverlayFont {
         if cachedNSFonts.count >= maxCacheEntries { cachedNSFonts.removeAll(keepingCapacity: false) }
         cachedNSFonts[key] = font
         return font
+    }
+}
+
+/// 外观页"首选字体"菜单的分组数据：推荐字体 / 中文字体 / 其它字体（按首字母）。
+/// 纯数据，不依赖 SwiftUI；全量字形探测只在构造时做一次。
+nonisolated struct FontFamilyCatalog {
+    nonisolated struct Section: Hashable {
+        let key: String
+        let families: [String]
+    }
+
+    /// 系统内置、适合显示按键的字体，放进推荐分组。
+    let recommended: [String]
+    /// 字形覆盖常用汉字、且不在推荐分组里的字体。
+    let chinese: [String]
+    /// 其余字体按首字母归组：A–Z，其余归入 "#"（排在最后）。
+    let otherSections: [Section]
+
+    private let installedFamilies: Set<String>
+
+    nonisolated init(installed: [String], recommended: [String], builtIn: Set<String>) {
+        var recommendedFamilies = recommended
+        for family in installed where builtIn.contains(family) {
+            if !recommendedFamilies.contains(family) { recommendedFamilies.append(family) }
+        }
+        self.recommended = recommendedFamilies
+
+        let recommendedSet = Set(recommendedFamilies)
+        let chineseFamilies = installed.filter {
+            !recommendedSet.contains($0) && KeyOverlayFont.coversChinese($0)
+        }
+        self.chinese = chineseFamilies
+
+        let excluded = recommendedSet.union(chineseFamilies)
+        var sections: [String: [String]] = [:]
+        for family in installed where !excluded.contains(family) {
+            sections[KeyOverlayFont.indexKey(for: family), default: []].append(family)
+        }
+        self.otherSections = sections.keys
+            .sorted { a, b in
+                if a == "#" { return b != "#" }
+                if b == "#" { return false }
+                return a < b
+            }
+            .map { Section(key: $0, families: sections[$0] ?? []) }
+
+        self.installedFamilies = Set(installed)
+    }
+
+    /// 当前所选字体是否仍安装（卸载后菜单里查不到它，需要提示用户）。
+    nonisolated func isInstalled(_ family: String) -> Bool {
+        installedFamilies.contains(family)
     }
 }
 

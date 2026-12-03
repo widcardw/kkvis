@@ -70,6 +70,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// 由 App 注入：启动完成后才允许创建浮层 NSPanel。
     var onReady: (() -> Void)?
 
+    @objc private func handleFontChanges(_ notification: Notification) {
+        NotificationCenter.default.post(name: FontFamilyMonitor.didChange, object: nil)
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         // 关闭主窗口后 App 继续驻留菜单栏。
         // 浮层更新订阅已移到 App 启动时建立（见 KKVisApp.init），
@@ -91,6 +95,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self,
             selector: #selector(handleWindowChange(_:)),
             name: NSWindow.didBecomeMainNotification,
+            object: nil
+        )
+        // 用户安装了新字体后，设置窗口里的"首选字体"菜单需要立刻刷新。
+        // 设置窗口没打开时没有订阅者，这里只做通知转发，不持有任何窗口。
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleFontChanges(_:)),
+            name: NSFont.fontSetChangedNotification,
             object: nil
         )
         NotificationCenter.default.addObserver(

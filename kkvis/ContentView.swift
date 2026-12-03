@@ -1,10 +1,14 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 struct ContentView: View {
 #if os(macOS)
     @Bindable var model: KeyDisplayModel
     let overlayController: KeyOverlayController
     @State private var stageMaxCharactersText = ""
+    @State private var fontCatalog = ContentView.fallbackFontCatalog
     @AppStorage("overlay.keyFontSize") private var keyFontSize = 20.0
     @AppStorage("overlay.keyPadding") private var keyPadding = 8.0
     @AppStorage("overlay.keycapSpacing") private var keycapSpacing = 6.0
@@ -62,12 +66,74 @@ struct ContentView: View {
         )
     }
 
-    var fallbackFontFamilies: [String] {
-        var families = KeyOverlayFont.fallbackFamilies
-        if !families.contains(fallbackFontFamily) {
-            families.append(fallbackFontFamily)
+    /// 真实字体库的菜单数据（推荐 / 中文字体 / 按首字母分组的其它字体）。
+    /// 全量字形探测约 1 秒，只在窗口出现和字体册变化通知时重建，不在每次重绘时计算。
+    nonisolated static func currentFontCatalog() -> FontFamilyCatalog {
+        FontFamilyCatalog(
+            installed: KeyOverlayFont.allFamilies(),
+            recommended: KeyOverlayFont.fallbackFamilies,
+            builtIn: KeyOverlayFont.builtInFamilies
+        )
+    }
+
+    /// 字体枚举不成功时的兜底（至少保留"推荐字体"），避免菜单整个空掉。
+    static var fallbackFontCatalog: FontFamilyCatalog {
+        FontFamilyCatalog(
+            installed: KeyOverlayFont.fallbackFamilies,
+            recommended: KeyOverlayFont.fallbackFamilies,
+            builtIn: KeyOverlayFont.builtInFamilies
+        )
+    }
+
+    var fontFamilyPicker: some View {
+        Menu {
+            Text("推荐字体")
+            ForEach(fontCatalog.recommended, id: \.self) { family in
+                fontItem(family)
+            }
+            if !fontCatalog.chinese.isEmpty {
+                Divider()
+                Text("中文字体")
+                ForEach(fontCatalog.chinese, id: \.self) { family in
+                    fontItem(family)
+                }
+            }
+            if !fontCatalog.otherSections.isEmpty {
+                Divider()
+                Text("其它字体")
+                ForEach(fontCatalog.otherSections, id: \.key) { section in
+                    Menu(section.key) {
+                        ForEach(section.families, id: \.self) { family in
+                            fontItem(family)
+                        }
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(fallbackFontFamily)
+                if !fontCatalog.isInstalled(fallbackFontFamily) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                        .help(Text("字体已失效"))
+                }
+            }
         }
-        return families
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.visible)
+        .fixedSize()
+    }
+
+    private func fontItem(_ family: String) -> some View {
+        Button {
+            fallbackFontFamily = family
+        } label: {
+            if family == fallbackFontFamily {
+                Label(family, systemImage: "checkmark")
+            } else {
+                Text(family)
+            }
+        }
     }
 
     fileprivate var interfaceLanguage: InterfaceLanguage {
@@ -80,6 +146,7 @@ struct ContentView: View {
             .background(Color(nsColor: .windowBackgroundColor))
             .preferredColorScheme(.dark)
             .environment(\.locale, interfaceLanguage.locale)
+            .modifier(FontFamilyCatalogModifier(catalog: $fontCatalog))
             .modifier(SettingsLifecycleModifier(view: self))
     }
 
@@ -310,12 +377,7 @@ struct ContentView: View {
                 Text("首选字体")
                     .font(.subheadline)
                     .frame(width: 104, alignment: .leading)
-                Picker("首选字体", selection: $fallbackFontFamily) {
-                    ForEach(fallbackFontFamilies, id: \.self) { family in
-                        Text(family).tag(family)
-                    }
-                }
-                .pickerStyle(.menu)
+                fontFamilyPicker
                 Spacer(minLength: 0)
             }
 
@@ -810,5 +872,26 @@ private struct PermissionAlertModifier: ViewModifier {
             Text("允许 kkvis 在系统设置的“隐私与安全性 → 输入监控”中访问按键事件，然后返回并重新开启显示。")
         }
     }
+}
+#endif
+
+#if os(macOS)
+/// 设置窗口打开期间监听字体册变化（安装/移除字体），重建"首选字体"菜单。
+/// 只在窗口打开时持有，窗口关闭后自动注销，不会在后台空转。
+private struct FontFamilyCatalogModifier: ViewModifier {
+    @Binding var catalog: FontFamilyCatalog
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { catalog = ContentView.currentFontCatalog() }
+            .onReceive(NotificationCenter.default.publisher(for: FontFamilyMonitor.didChange)) { _ in
+                catalog = ContentView.currentFontCatalog()
+            }
+    }
+}
+
+enum FontFamilyMonitor {
+    /// 字体册新增/移除字体后发出，设置窗口据此刷新菜单。
+    static let didChange = Notification.Name("KKVisFontFamiliesDidChange")
 }
 #endif

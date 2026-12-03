@@ -94,6 +94,14 @@
 
 ---
 
+## 5b. 首选字体菜单
+
+- 数据由 `FontFamilyCatalog`（`KeyLabel.swift`）分组：**推荐字体**（`KeyOverlayFont.fallbackFamilies` 名字关键字命中的常见中文字体 + 已安装内置字体，PingFang SC 置顶）、**中文字体**（其余**字形覆盖常用汉字**的家族）、**其它字体**（按首字母二级菜单，非拉丁/数字归 `#` 放最后）。
+- "中文字体"按 `CTFontGetGlyphsForCharacters` 探测字形，**不要退回家族名关键字**：`Hannotate SC`、`HarmonyOS Sans SC` 名字里没有提示词，而 `Noto Sans Batak` 沾了 "noto" 却不是中文字体。
+- 全量探测约 1 秒：`FontFamilyCatalog` 只在设置窗口 `onAppear` 和 `NSFont.fontSetChangedNotification`（经 `AppDelegate` 转发为 `FontFamilyMonitor.didChange`）时重建，**不要在 body / 每次重绘里构造**。
+- 菜单用 `Menu` + `Button`（不是 `Picker`）：`NSMenu` 里放 `Text` 即分组标题；Section 在 Menu 里没有可用的初始化器。
+- 当前值不在已安装列表里时，标签旁显示 ⚠️ 并提示"字体已失效"（卸载字体后确实无法回退，不能静默）。
+
 ## 6. 本地化
 
 - `InterfaceLanguage`（`InterfaceLanguage.swift`）统一承载语言选择，存储键 `app.interfaceLanguage`。
