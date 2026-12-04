@@ -82,8 +82,9 @@ xcodebuild -project kkvis.xcodeproj -scheme kkvis \
 
 ## 发布
 
-版本号由 **tag 决定**，不需要改工程文件：workflow 会读取 tag（`v0.0.7`）并注入
-`MARKETING_VERSION=0.0.7`、`CURRENT_PROJECT_VERSION=7` 后构建。
+通过发布脚本统一更新工程版本和 Git tag：脚本会把版本写入
+`MARKETING_VERSION`，按 CI 使用的规则更新 `CURRENT_PROJECT_VERSION`，提交版本变更后创建对应 tag。
+About 页面读取工程版本；CI 也会从同一 tag 注入相同的版本号进行构建。
 
 在 `main` 上（工作区干净、已同步）执行：
 
@@ -91,7 +92,7 @@ xcodebuild -project kkvis.xcodeproj -scheme kkvis \
 scripts/release.sh 0.0.7
 ```
 
-脚本会创建 `v0.0.7` 的 annotated tag 并推送。之后：
+脚本会更新版本并提交，然后创建 `v0.0.7` 的 annotated tag，将提交和 tag 原子推送。之后：
 
 1. 等 tag 触发的「Build」里的 **Debug 验证**通过（不打包、不上传）：<https://github.com/widcardw/kkvis/actions>
 2. GitHub → Releases → *Draft a new release* → 选已有 tag `v0.0.7` → 填写说明 → **Publish release**
@@ -104,8 +105,13 @@ gh run watch --workflow build.yml
 gh release create v0.0.7 --title v0.0.7 --generate-notes
 ```
 
-只想先建 tag 不推送、或想手工打 tag，用 `scripts/release.sh 0.0.7 --dry-run`，
-或直接 `git tag -a v0.0.7 -m "Release version v0.0.7" && git push origin v0.0.7`。
+发布前预演（不会修改文件或 Git 引用）：
+
+```bash
+scripts/release.sh 0.0.7 --dry-run
+```
+
+不要直接手工打 tag；用发布脚本可确保工程版本、About 页面与 tag 保持一致。
 日常 push / PR 不会触发构建。
 
 ## 隐私

@@ -34,9 +34,8 @@ jobs:
           xcodebuild -version
           swift --version
 
-      # 版本号以 tag 为准：v0.0.7 → MARKETING_VERSION=0.0.7，构建号取各段数字（0.0.7 → 7）。
-      # 非 tag 触发（workflow_dispatch）不注入，沿用工程里的 MARKETING_VERSION。
-      # 只作用于构建参数，不往回写工程文件。
+      # 发布脚本在创建 tag 前已把同样的版本写入工程并提交。
+      # 构建时仍以 tag 覆盖，保证产物的 About 版本与 tag 一致。
       - name: Derive version from tag
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
