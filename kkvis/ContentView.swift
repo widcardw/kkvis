@@ -66,8 +66,7 @@ struct ContentView: View {
         )
     }
 
-    /// 真实字体库的菜单数据（推荐 / 中文字体 / 按首字母分组的其它字体）。
-    /// 全量字形探测约 1 秒，只在窗口出现和字体册变化通知时重建，不在每次重绘时计算。
+    /// 真实字体库的菜单数据（推荐 / 按首字母分组的其它字体）。
     nonisolated static func currentFontCatalog() -> FontFamilyCatalog {
         FontFamilyCatalog(
             installed: KeyOverlayFont.allFamilies(),
@@ -90,13 +89,6 @@ struct ContentView: View {
             Text("推荐字体")
             ForEach(fontCatalog.recommended, id: \.self) { family in
                 fontItem(family)
-            }
-            if !fontCatalog.chinese.isEmpty {
-                Divider()
-                Text("中文字体")
-                ForEach(fontCatalog.chinese, id: \.self) { family in
-                    fontItem(family)
-                }
             }
             if !fontCatalog.otherSections.isEmpty {
                 Divider()
