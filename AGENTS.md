@@ -216,3 +216,6 @@
 1. stage 中同一会话内 ⌘ 按住松开再按住会追加第二个 ⌘ 图标（底部已有修饰键指示灯，冗余）。
 2. grouped 单个按键本身超阈值时会略微超宽，无截断。
 3. 关闭折叠时，`×N` 语义为"真实敲击次数"，长按不计次（有意保留）。
+4. **keycaps 偶发按键滞留**：event tap 被 secure input / 锁屏 / 长时间阻塞禁用时会丢 keyUp，App 不会 reconcile，`pressedKeyCodes` 里的幽灵会一直显示；`setDisplayStyle` 只清 `displayedKeys`、不清 `pressedKeyCodes`。详见 `.ai-docs/keycaps-stuck-key-investigation.md`。
+5. **event tap 断档后可能不恢复**：secure input / 进程长时间停止后，`reenableEventTap()` 只尝试一次 `CGEvent.tapEnable`，之后可能一直收不到按键。需要在恢复时重试并作废断档期间的 pressed 状态。
+6. 锁屏/解锁后浮层可能只在一个桌面显示（NSPanel 的 Space 绑定），未处理；见同一份调研报告。
