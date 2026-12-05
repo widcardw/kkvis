@@ -1,7 +1,7 @@
 # keycaps 偶发按键滞留调研
 
 日期：2026-12-06
-范围：keycaps 模式下"个别按过的键残留在屏幕上"（本轮只调研，不改 App 代码）
+范围：keycaps 模式下"个别按过的键残留在屏幕上"（调研 + 已实施修复）
 附：锁屏后浮层只在一个桌面显示（按约定本轮不处理，仅在末尾记录假设）
 
 ---
@@ -14,8 +14,8 @@
 2. 本次测试复现到的残留，**都是 keyUp 丢了**：只给残留的键补发 keyUp，1 秒后（`releaseDuration`）浮层自动隐藏；如果是"计时器丢了"，补 keyUp 会被 guard 忽略，残留不会消失。
 3. 能丢 keyUp 的典型条件是 **event tap 被系统禁用或在断档期间丢事件**：secure input（密码框）、锁屏/休眠/唤醒、快速用户切换、主线程长时间阻塞导致 tap timeout。App 重新启用 tap 后不会核对"哪些键其实已经松开"，于是留下幽灵按键。
 4. 测试工具本身也有一个**假阳性**：kkdriver 释放最后一批键后立刻退出，系统可能丢掉最后几个 keyUp；旧版 6 轮里复现 1 轮，每次都是最后按住的 5 个键。已修复（逐个释放 + 退出前等待 0.8 秒），修复后同样压力 6/6 干净。
-5. 另一个相关隐患：`setDisplayStyle` 切换模式时只清 `displayedKeys`，**不清 `pressedKeyCodes`**。所以"切显示模式能清掉残留"只是屏幕清了，pressed 里的幽灵还在。
-6. 测试还发现：secure input 或进程停止 1.5–4 秒后，App 的 event tap **没有恢复**（按住键也没有浮层）。这比单个键滞留更严重，建议单独修。
+5. 另一个相关隐患：`setDisplayStyle` 切换模式时只清 `displayedKeys`，**不清 `pressedKeyCodes`**。所以"切显示模式能清掉残留"只是屏幕清了，pressed 里的幽灵还在。（已修复，见 4.4）
+6. 测试还发现：secure input 或进程停止 1.5–4 秒后，App 的 event tap **没有恢复**（按住键也没有浮层）。这比单个键滞留更严重，建议单独修。（已修复，见 4.1/4.2）
 7. 锁屏后只在桌面 1 显示，大概率是 NSPanel 的 Space 绑定问题，和本次滞留不是同一条路径。
 
 ---
@@ -116,43 +116,59 @@ keyUp    ──> pressedKeyCodes.removeAll { == keyCode }
 
 ---
 
-## 4. 建议的修复方向（本轮未改 App）
+## 4. 已实施的修复
 
-### P0：断档后作废 pressed 状态
+本轮已按下面的方案落地（改动集中在 `kkvis/KeyDisplayModel.swift`，视图与设置界面未动）。
 
-在 `keyEventTapCallback` 收到 `.tapDisabledByTimeout` / `.tapDisabledByUserInput` 时，除了 `reenableEventTap()`：
+### 4.1 tap 断档：作废 pressed 并重建 tap
 
-- **清空 `pressedKeyCodes`**（并同步清 `displayedKeys`，或至少移除对应的 keycaps 条目）。断档期间的事件不可信，继续保留只会制造幽灵；下一次真实 keyDown 会重新建立状态。
-- 代价：如果用户恰好真的按着某个键经历了一次断档，浮层会短暂清空，直到下一次 keyDown。对按键显示工具来说，这比永久幽灵更可接受。
+- `invalidateStateAfterTapGap()`：清 `pressedKeyCodes`，同步取消这些键的 release timer / `releaseTimes` / `pressCounts`；keycaps 下同时从 `displayedKeys` 移除；清 `lastCharacterKeyCode` 防止断档后的按键被当成连击；bump `revision`。
+- `beginTapRecovery()`：断档时**不再信任旧 port**，直接 `teardownEventTap` + 重建。SIGSTOP 实测旧 port 的 `CGEvent.tapIsEnabled` 会误报 true，但收不到事件。
+- 重建失败（secure input 期间）按 1s 间隔重试，前 5 次 1s、之后 10s；`stopMonitoring` 会取消。
+- 测试：SIGSTOP 1.5s → 日志 `event tap gap: dropped 8 pressed keys` → 重建 → 按住键可见；面板不再残留。
 
-### P0：tap 恢复要做重试
+### 4.2 secure input 主动探测
 
-当前 `reenableEventTap()` 只调用一次 `CGEvent.tapEnable`。secure input 期间这个调用可能无效，之后没有重试，tap 会一直死。
+secure input 不会给 tap 发 disable 回调，所以新增 0.25s 健康检查：
 
-- 用 `CGEvent.tapIsEnabled(tap:)` 做健康检查；
-- 在 `tapDisabledByUserInput` 之后延迟重试（例如 0.5s / 1s / 2s），直到恢复；
-- 多次失败时重建 tap（内部走 stop/start 的创建逻辑）；
-- 可在 `NSWorkspace.didWakeNotification`、`screensDidWakeNotification`、`didBecomeActiveNotification` 时也检查一次。
+- `IsSecureEventInputEnabled()` 从 false→true：清 pressed / keycaps 残留，标记 suppressed；
+- true→false：延迟 1s 再重建（刚结束时立刻创建，系统可能给一个“报 enabled 但不来事件”的 tap）；
+- 同时检查 `CGEvent.tapIsEnabled`，没有回调的静默失效也会走重建；
+- 测试：0.3s secure input 能被 0.25s 轮询捕获；结束后重建，按住一个未在测试中使用过的键（36）可见。
+- 限制：短于 0.25s 的 secure input 仍可能漏检；密码框通常持续更久。
 
-### P1：显示列表自愈
+### 4.3 keycaps 显示自愈 watchdog
 
-给每个 `DisplayedKey` 记录释放截止时间（`releaseTimes[keyCode] + releaseDuration`），在每次 `update` 或低频 watchdog 里：
+- 只在该模式且 `displayedKeys` 非空时启动 1s 定时器；清空后自动停，不常驻。
+- `reconcileDisplayedKeys()` 移除“不在 pressed、且已过 `releaseDuration`（或没有 `releaseTime`）”的键，取消残留 timer，bump `revision`。
+- 正常释放仍靠原有 timer 准时删除；watchdog 只兜底“timer 丢了 / 更新丢了”的情况。
+- 代价：极端情况下最多晚 1s 删除；正常路径不受影响。
 
-- 如果键不在 `pressedKeyCodes`、且截止时间已过，就从 `displayedKeys` 移除；
-- 这能兜住"计时器丢了但模型已经松开"的情况，成本很低。
+### 4.4 切模式清 pressed
 
-### P1：模式切换时清理 pressed
+`setDisplayStyle` 现在同时清 `pressedKeyCodes` / `releaseTimes` / `pressCounts` / watchdog。切模式后 pressed 不再留幽灵，`clearReleasedKeys` 也能正常触发。
 
-`setDisplayStyle` 已经清 `displayedKeys`，建议同时清 `pressedKeyCodes`（或做 reconcile）。现在切模式后屏幕清了，但 pressed 里的幽灵会导致：
+### 4.5 诊断
 
-- 之后按同一个键被 guard 挡住；
-- `pressedKeyCodes.isEmpty` 永远为 false，`clearReleasedKeys()` 不触发。
+`os_log`（subsystem `win.widcard.kkvis`，category `EventTap`）记录 tap 安装/断档/secure 起止/重建/watchdog 移除。复发时可用：
 
-### P2：诊断
+```bash
+log show --last 10m --predicate 'subsystem == "win.widcard.kkvis"'
+```
 
-在 tap disable/enable、`handle` 中记录时间戳和 `pressedKeyCodes/displayedKeys` 数量（可用 `os_log` debug 级别），复发时可以确认是"tap 断档"还是"timer 丢失"。
+### 4.6 回归结果
 
----
+- Release 构建通过。
+- benchmark（roll 8/60，10s x1）：keycaps 16.4%、grouped 15.2%、stage 13.3%，与改动前在噪声范围内。
+- 空闲：1s 轮询版本测得 0.10%；0.25s 版本未单独复测（多 3 次/秒的轻量查询）。
+- SIGSTOP 1.5s、secure input 0.3s 均能恢复并清掉断档期间的残留。
+- 测试期间遇到两个测试假阴性（不是产品问题）：macOS 把主窗口恢复成关闭状态，驱动没按到“开始显示”；驱动在窗口关闭时会先等 5s 找按钮，检查时机太早会误判 tap 死。最终用不经过 AX 等待的按住键工具、换未用过的 keycode 36 复检，确认 tap 活着。
+
+### 4.7 仍然存在的残余风险
+
+1. 如果 keyUp 在**没有任何 tap disable / secure input 迹象**的情况下被系统静默丢弃，`pressedKeyCodes` 仍可能留下幽灵；因为它可能是真的按住，watchdog 不能安全清除。下一次同键 keyUp 会自愈。
+2. secure input 用 0.25s 轮询（无通知），短于轮询窗口的 secure input 仍可能漏检。
+3. 重建 tap 的瞬间可能丢 1–2 个事件（毫秒级），对按键显示可接受。
 
 ## 5. 附：锁屏后只在桌面 1 显示
 

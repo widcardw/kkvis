@@ -122,6 +122,7 @@
 - **订阅必须包含 `displayStyle`**：切换显示模式时 `displayedKeys`/`groups` 等可能都不变，漏追踪它会导致浮层继续按旧模式渲染（曾出现"切到分组/Stage 仍按 keycaps 显示"）。
 - **配置从 UserDefaults 读取**：`KeyOverlayConfiguration.load()` 读取与 `@AppStorage` 同一批键；`KeyOverlayController` 监听 `UserDefaults.didChangeNotification` 刷新浮层，因此配置不依赖设置窗口是否打开。UserDefaults 是显示模式的权威来源，`refreshFromDefaults()` 会把它同步回 `model.setDisplayStyle`（托盘改模式时窗口可能没开）。
 - 模式/配置切换用 `scheduleUpdate(..., force: true)` 跳过 33ms 固定窗口节流，立即生效。
+- **event tap 断档要重建，不能只 `tapEnable`**：SIGSTOP / secure input 后旧 port 的 `CGEvent.tapIsEnabled` 会误报 true，实际收不到事件。`reenableEventTap` 先作废断档期间的 pressed 状态（keycaps 同时移除对应显示键），再 teardown + 重建；重建失败按 1s/10s 重试。secure input 不发 disable 回调，用 0.25s 的 `IsSecureEventInputEnabled` 健康检查，结束后延迟 1s 重建。keycaps 另有 1s watchdog 清理“已松开且超过 `releaseDuration`”的显示键；`setDisplayStyle` 会清 `pressedKeyCodes`。
 - **NSPanel 不能在 App.init 阶段创建**：`NSApplication` 单例此时尚未就绪，创建 `NSPanel` 会触发
   `More than one NSApplication instance was created` 警告。用 `KeyOverlayController.allowPanelCreation()`
   门控，`makePanelIfNeeded()` 在未放行时返回 nil（`update()` 直接跳过），放行时机为窗口 `onAppear`。
@@ -216,6 +217,5 @@
 1. stage 中同一会话内 ⌘ 按住松开再按住会追加第二个 ⌘ 图标（底部已有修饰键指示灯，冗余）。
 2. grouped 单个按键本身超阈值时会略微超宽，无截断。
 3. 关闭折叠时，`×N` 语义为"真实敲击次数"，长按不计次（有意保留）。
-4. **keycaps 偶发按键滞留**：event tap 被 secure input / 锁屏 / 长时间阻塞禁用时会丢 keyUp，App 不会 reconcile，`pressedKeyCodes` 里的幽灵会一直显示；`setDisplayStyle` 只清 `displayedKeys`、不清 `pressedKeyCodes`。详见 `.ai-docs/keycaps-stuck-key-investigation.md`。
-5. **event tap 断档后可能不恢复**：secure input / 进程长时间停止后，`reenableEventTap()` 只尝试一次 `CGEvent.tapEnable`，之后可能一直收不到按键。需要在恢复时重试并作废断档期间的 pressed 状态。
-6. 锁屏/解锁后浮层可能只在一个桌面显示（NSPanel 的 Space 绑定），未处理；见同一份调研报告。
+4. **keycaps 偶发滞留已有兜底**：tap 断档清 pressed + 重建、secure input 0.25s 健康检查、keycaps 1s watchdog、`setDisplayStyle` 清 pressed。残余风险：keyUp 在没有任何断档信号时被系统静默丢弃，`pressedKeyCodes` 仍可能留下不可见幽灵（下一次同键 keyUp 自愈）；短于 0.25s 的 secure input 仍可能漏检。详见 `.ai-docs/keycaps-stuck-key-investigation.md`。
+5. 锁屏/解锁后浮层可能只在一个桌面显示（NSPanel 的 Space 绑定），未处理；见同一份调研报告。
