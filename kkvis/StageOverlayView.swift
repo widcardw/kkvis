@@ -42,7 +42,8 @@ struct StageOverlayView: View {
                 alignment: stageHasFilled ? .leading : .center
             )
             .clipped()
-            .animation(.linear(duration: 0.1), value: keys)
+            // 不对 keys 做动画：每次追加/裁剪都会启动 0.1s 的整行重排版，
+            // 是 stage 模式最大的 CPU 来源（实测约 65%）。字符改为瞬时出现/消失。
 
             Rectangle()
                 .fill(.clear)
@@ -56,11 +57,8 @@ struct StageOverlayView: View {
                     }
                     Text(modifier.symbol)
                         .font(.system(size: 20, weight: .medium))
+                        // 不画外投影：与 keycaps 统一，避免每个符号一份离屏模糊。
                         .foregroundStyle(isPressed ? Color.white : Color.white.opacity(0.38))
-                        .shadow(
-                            color: isPressed ? Color.white.opacity(0.8) : .clear,
-                            radius: 5
-                        )
                 }
             }
             .frame(maxWidth: .infinity, alignment: .center)

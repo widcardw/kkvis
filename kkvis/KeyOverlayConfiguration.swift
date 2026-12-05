@@ -168,14 +168,6 @@ enum KeycapTheme: String, CaseIterable, Identifiable {
         case .light: .black.opacity(0.16)
         }
     }
-
-    /// 关闭立体效果时的外投影颜色。
-    var shadowColor: Color {
-        switch self {
-        case .dark: .black.opacity(0.24)
-        case .light: .black.opacity(0.18)
-        }
-    }
 }
 
 struct KeyOverlayConfiguration: Equatable {

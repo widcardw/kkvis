@@ -24,7 +24,8 @@ struct GroupedOverlayView: View {
             alignment: Alignment(horizontal: configuration.position.horizontalAlignment, vertical: .bottom)
         )
         .animation(.easeInOut(duration: 0.28), value: groups.map(\.id))
-        .animation(.easeInOut(duration: 0.15), value: groups.map { $0.keys.count })
+        // 不按 keys.count 做动画：每按一个键都触发一次 0.15s 的整行重排版，
+        // 是 grouped 模式最大的 CPU 来源（实测约 80%）。宽度增长改为瞬时。
     }
 
 }

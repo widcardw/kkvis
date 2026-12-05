@@ -73,14 +73,12 @@ struct KeycapsOverlayView: View {
             RoundedRectangle(cornerRadius: corner, style: .continuous)
                 .strokeBorder(theme.strokeColor, lineWidth: 1)
         }
-        // 只在"关闭立体效果"时挂 shadow 修饰符。
-        // 传 opaque 0 的 shadow 仍会走离屏模糊渲染，是重绘时的主要开销。
-        .modifier(KeycapShadowModifier(
-            enabled: !configuration.keycapPressEffect,
-            color: theme.shadowColor,
-            isPressed: isEffectPressed
-        ))
-        .animation(.easeOut(duration: 0.07), value: isEffectPressed)
+        // 不画外投影：阴影要走离屏模糊，而且每个键帽一份 shadow path，
+        // 可见键帽多时是明确的热点。立体感由月牙/描边提供，三种模式统一无阴影。
+        //
+        // 按压效果不做动画：70ms 的缓动改的是主体 frame 高度（布局属性），
+        // 每帧都要重跑 keycap 子树布局。多键同时按下时这是 keycaps 的主要开销之一。
+        // 现在按下/松开瞬时切换 depth，立体效果保留、动画开销去掉。
         .overlay(alignment: .topTrailing) {
             repeatBadge(for: key)
         }
@@ -107,23 +105,4 @@ struct KeycapsOverlayView: View {
     }
 }
 
-/// 条件性添加阴影：SwiftUI 无法通过把颜色设为透明来跳过阴影渲染，
-/// 因此用 ViewModifier 在不需要时完全不挂该修饰符。
-private struct KeycapShadowModifier: ViewModifier {
-    let enabled: Bool
-    let color: Color
-    let isPressed: Bool
-
-    func body(content: Content) -> some View {
-        if enabled {
-            content.shadow(
-                color: color.opacity(isPressed ? 0.6 : 1),
-                radius: isPressed ? 5 : 8,
-                y: isPressed ? 1 : 3
-            )
-        } else {
-            content
-        }
-    }
-}
 #endif
