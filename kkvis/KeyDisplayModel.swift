@@ -1,7 +1,11 @@
 #if os(macOS)
 import AppKit
+import Carbon
 import CoreGraphics
 import Observation
+import os
+
+private let eventTapLogger = Logger(subsystem: "win.widcard.kkvis", category: "EventTap")
 
 struct DisplayedKey: Identifiable, Equatable {
     let id: UUID
@@ -60,6 +64,18 @@ final class KeyDisplayModel {
 
     @ObservationIgnored private var eventTap: CFMachPort?
     @ObservationIgnored private var runLoopSource: CFRunLoopSource?
+    /// 断档后重建/重试启用 tap 的定时器与状态。断档期间事件不可信，先作废 pressed 再恢复。
+    @ObservationIgnored private var tapRecoveryWorkItem: DispatchWorkItem?
+    @ObservationIgnored private var tapRecoveryAttempts = 0
+    @ObservationIgnored private var isRecoveringEventTap = false
+    /// keycaps 的兜底自愈：显示列表里"已松开且超过释放期限"的键，即使释放计时器丢了也要移除。
+    @ObservationIgnored private var keycapsWatchdogWorkItem: DispatchWorkItem?
+    /// 低频 tap 健康检查：secure input 不会发 disable 回调，只能主动探测；
+    /// 同时兜住"没有回调但 tap 已失效"的情况。
+    @ObservationIgnored private var tapHealthWorkItem: DispatchWorkItem?
+    @ObservationIgnored private var wasSecureInputActive = false
+    /// secure input 结束后稍等再重建，避开系统正在切换 secure 状态的窗口。
+    @ObservationIgnored private var secureInputRecoveryWorkItem: DispatchWorkItem?
     @ObservationIgnored private var releaseWorkItems: [UInt16: DispatchWorkItem] = [:]
     @ObservationIgnored private var stageClearWorkItem: DispatchWorkItem?
     @ObservationIgnored private var stageIdleHideWorkItem: DispatchWorkItem?
@@ -88,6 +104,8 @@ final class KeyDisplayModel {
     @ObservationIgnored private var releaseTimes: [UInt16: TimeInterval] = [:]
     @ObservationIgnored private var lastCharacterKeyCode: UInt16?
 
+    private static let keycapsWatchdogInterval: TimeInterval = 1.0
+    private static let tapHealthInterval: TimeInterval = 0.25
     private static let modifierKeyCodes: Set<UInt16> = [54, 55, 56, 57, 58, 59, 60, 61, 62, 63]
     private static let stageTextModifierKeyCodes: Set<UInt16> = [54, 55, 56, 58, 59, 60, 61, 62]
     private static let groupedTextModifierKeyCodes: Set<UInt16> = [54, 55, 56, 58, 59, 60, 61, 62]
@@ -100,13 +118,29 @@ final class KeyDisplayModel {
 
         guard eventTap == nil else {
             isMonitoring = true
+            ensureKeycapsWatchdog()
+            startTapHealthMonitor()
             return
         }
+
+        guard installEventTap() else {
+            showPermissionAlert = true
+            return
+        }
+        isMonitoring = true
+        ensureKeycapsWatchdog()
+        startTapHealthMonitor()
+    }
+
+    /// 创建并启用 event tap。恢复流程会静默调用，失败由调用方决定是否提示权限。
+    @discardableResult
+    private func installEventTap() -> Bool {
+        guard eventTap == nil else { return true }
 
         let eventMask = (1 << CGEventType.keyDown.rawValue)
             | (1 << CGEventType.keyUp.rawValue)
             | (1 << CGEventType.flagsChanged.rawValue)
-        guard let eventTap = CGEvent.tapCreate(
+        guard let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
             options: .listenOnly,
@@ -114,25 +148,24 @@ final class KeyDisplayModel {
             callback: keyEventTapCallback,
             userInfo: Unmanaged.passUnretained(self).toOpaque()
         ) else {
-            showPermissionAlert = true
-            return
+            return false
         }
 
-        guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, eventTap, 0) else {
-            CFMachPortInvalidate(eventTap)
-            showPermissionAlert = true
-            return
+        guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
+            CFMachPortInvalidate(tap)
+            return false
         }
 
-        self.eventTap = eventTap
+        eventTap = tap
         runLoopSource = source
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: eventTap, enable: true)
-        isMonitoring = true
+        CGEvent.tapEnable(tap: tap, enable: true)
+        eventTapLogger.notice("event tap installed")
+        return true
     }
 
-    func stopMonitoring() {
-        isMonitoring = false
+    /// 只拆掉 port/source，保留恢复状态（重建重试要继续用 attempts）。
+    private func teardownEventTap() {
         if let runLoopSource {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
             self.runLoopSource = nil
@@ -142,6 +175,26 @@ final class KeyDisplayModel {
             CFMachPortInvalidate(eventTap)
             self.eventTap = nil
         }
+    }
+
+    private func removeEventTap() {
+        teardownEventTap()
+        tapRecoveryWorkItem?.cancel()
+        tapRecoveryWorkItem = nil
+        tapRecoveryAttempts = 0
+        isRecoveringEventTap = false
+    }
+
+    func stopMonitoring() {
+        isMonitoring = false
+        removeEventTap()
+        keycapsWatchdogWorkItem?.cancel()
+        keycapsWatchdogWorkItem = nil
+        tapHealthWorkItem?.cancel()
+        tapHealthWorkItem = nil
+        secureInputRecoveryWorkItem?.cancel()
+        secureInputRecoveryWorkItem = nil
+        wasSecureInputActive = false
         releaseWorkItems.values.forEach { $0.cancel() }
         releaseWorkItems.removeAll()
         stageClearWorkItem?.cancel()
@@ -276,6 +329,8 @@ final class KeyDisplayModel {
     func setDisplayStyle(_ style: KeyDisplayStyle) {
         guard displayStyle != style else { return }
         displayStyle = style
+        keycapsWatchdogWorkItem?.cancel()
+        keycapsWatchdogWorkItem = nil
         releaseWorkItems.values.forEach { $0.cancel() }
         releaseWorkItems.removeAll()
         stageClearWorkItem?.cancel()
@@ -291,6 +346,9 @@ final class KeyDisplayModel {
         displayedKeys.removeAll()
         groups.removeAll()
         groupWidthCache.removeAll()
+        // 切模式时也清 pressed：屏幕已经清空，保留幽灵 pressed 只会挡住后续 keyDown、
+        // 让 pressedKeyCodes.isEmpty 永远为 false。下一次真实 keyDown 会重建状态。
+        pressedKeyCodes.removeAll()
         pressCounts.removeAll()
         releaseTimes.removeAll()
         lastCharacterKeyCode = nil
@@ -310,6 +368,9 @@ final class KeyDisplayModel {
         }
         handleImpl(keyCode: keyCode, isDown: isDown, isModified: isModified, hasNonShiftModifier: hasNonShiftModifier)
         revision &+= 1
+        if displayStyle == .keycaps {
+            ensureKeycapsWatchdog()
+        }
     }
 
     private func handleImpl(keyCode: UInt16, isDown: Bool, isModified: Bool = false, hasNonShiftModifier: Bool = false) {
@@ -408,9 +469,187 @@ final class KeyDisplayModel {
         }
     }
 
+    // MARK: - event tap 健康检查
+
+    private func startTapHealthMonitor() {
+        guard tapHealthWorkItem == nil else { return }
+        scheduleTapHealthTick()
+    }
+
+    private func scheduleTapHealthTick() {
+        let item = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.tapHealthWorkItem = nil
+            self.tapHealthTick()
+        }
+        tapHealthWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.tapHealthInterval, execute: item)
+    }
+
+    /// secure input 不会给 tap 发 disable 回调，只能主动探测；secure 结束或 tap 静默失效后重建。
+    private func tapHealthTick() {
+        guard isMonitoring else { return }
+        let secure = IsSecureEventInputEnabled()
+        if secure != wasSecureInputActive {
+            wasSecureInputActive = secure
+            invalidateStateAfterTapGap()
+            if secure {
+                eventTapLogger.notice("secure input detected; tap suppressed")
+            } else {
+                eventTapLogger.notice("secure input ended; rebuilding tap after grace period")
+                scheduleSecureInputRebuild()
+            }
+        } else if !secure, let eventTap, !CGEvent.tapIsEnabled(tap: eventTap) {
+            eventTapLogger.notice("event tap found disabled; rebuilding")
+            beginTapRecovery()
+        }
+        scheduleTapHealthTick()
+    }
+
+    /// secure input 刚结束就创建 tap 仍可能被系统压制（实测 tapIsEnabled 报 true 但不来事件），
+    /// 先等 1 秒再重建。
+    private func scheduleSecureInputRebuild() {
+        secureInputRecoveryWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, self.isMonitoring else { return }
+            self.secureInputRecoveryWorkItem = nil
+            guard !IsSecureEventInputEnabled() else { return }
+            self.invalidateStateAfterTapGap()
+            self.beginTapRecovery()
+        }
+        secureInputRecoveryWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: item)
+    }
+
+    // MARK: - keycaps 显示自愈
+
+    /// 只在 keycaps 且屏幕上还有键时启动 1s watchdog；显示列表清空后自动停。
+    private func ensureKeycapsWatchdog() {
+        guard isMonitoring, displayStyle == .keycaps, !displayedKeys.isEmpty else { return }
+        guard keycapsWatchdogWorkItem == nil else { return }
+        scheduleKeycapsWatchdogTick()
+    }
+
+    private func scheduleKeycapsWatchdogTick() {
+        let item = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.keycapsWatchdogWorkItem = nil
+            self.keycapsWatchdogTick()
+        }
+        keycapsWatchdogWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.keycapsWatchdogInterval, execute: item)
+    }
+
+    private func keycapsWatchdogTick() {
+        guard isMonitoring, displayStyle == .keycaps else { return }
+        reconcileDisplayedKeys()
+        if !displayedKeys.isEmpty {
+            scheduleKeycapsWatchdogTick()
+        }
+    }
+
+    /// 兜底：显示列表里"已松开且超过释放期限"的键，即使释放计时器丢了也要移除。
+    private func reconcileDisplayedKeys() {
+        let now = ProcessInfo.processInfo.systemUptime
+        var removed: [UInt16] = []
+        displayedKeys.removeAll { key in
+            if pressedKeyCodes.contains(key.keyCode) { return false }
+            guard let releasedAt = releaseTimes[key.keyCode] else {
+                // 不在按下集合、也没有释放时间：状态不一致，直接移除
+                removed.append(key.keyCode)
+                return true
+            }
+            if now - releasedAt >= releaseDuration {
+                removed.append(key.keyCode)
+                return true
+            }
+            return false
+        }
+        guard !removed.isEmpty else { return }
+        for code in removed {
+            releaseWorkItems[code]?.cancel()
+            releaseWorkItems[code] = nil
+            releaseTimes[code] = nil
+            eventTapLogger.debug("keycaps watchdog removed \(code, privacy: .public)")
+        }
+        revision &+= 1
+    }
+
     fileprivate func reenableEventTap() {
-        guard isMonitoring, let eventTap else { return }
-        CGEvent.tapEnable(tap: eventTap, enable: true)
+        guard isMonitoring else { return }
+        invalidateStateAfterTapGap()
+        beginTapRecovery()
+    }
+
+    /// event tap 断档期间的事件不可信：清掉 pressed 状态和 keycaps 里对应的残留。
+    /// stage/grouped 的历史内容保留（它们不依赖"当前是否按住"来绘制），
+    /// 但底部修饰键指示灯/后续前缀会从空状态重新建立。
+    private func invalidateStateAfterTapGap() {
+        let suspects = Set(pressedKeyCodes)
+        if !suspects.isEmpty {
+            for code in suspects {
+                releaseWorkItems[code]?.cancel()
+                releaseWorkItems[code] = nil
+                releaseTimes[code] = nil
+                pressCounts[code] = nil
+            }
+            pressedKeyCodes.removeAll()
+            if displayStyle == .keycaps {
+                displayedKeys.removeAll { suspects.contains($0.keyCode) }
+            }
+            lastCharacterKeyCode = nil
+            revision &+= 1
+            eventTapLogger.notice("event tap gap: dropped \(suspects.count, privacy: .public) pressed keys")
+        } else {
+            // 没有 pressed 残留也要清掉"连击"判定，避免把断档后的按键当成重复。
+            lastCharacterKeyCode = nil
+        }
+        if displayStyle == .keycaps {
+            ensureKeycapsWatchdog()
+        }
+    }
+
+    private func beginTapRecovery() {
+        guard isMonitoring, eventTap != nil else { return }
+        guard !isRecoveringEventTap else { return }
+        isRecoveringEventTap = true
+        tapRecoveryAttempts = 0
+        eventTapLogger.notice("event tap disabled; rebuilding")
+        rebuildEventTap()
+    }
+
+    /// 断档后的旧 port 即使 `tapIsEnabled` 报 true 也可能收不到事件（SIGSTOP 实测），
+    /// 所以直接拆掉重建；secure input 期间创建/启用会失败，用低频重试兜底。
+    private func rebuildEventTap() {
+        guard isMonitoring else { return }
+        teardownEventTap()
+        if installEventTap(), let eventTap, CGEvent.tapIsEnabled(tap: eventTap) {
+            eventTapLogger.notice("event tap rebuilt")
+            isRecoveringEventTap = false
+            tapRecoveryAttempts = 0
+            return
+        }
+        scheduleTapRebuildRetry()
+    }
+
+    private func scheduleTapRebuildRetry() {
+        tapRecoveryWorkItem?.cancel()
+        tapRecoveryAttempts += 1
+        let delay = tapRecoveryAttempts <= 5 ? 1.0 : 10.0
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, self.isMonitoring else { return }
+            self.tapRecoveryWorkItem = nil
+            self.teardownEventTap()
+            if self.installEventTap(), let tap = self.eventTap, CGEvent.tapIsEnabled(tap: tap) {
+                self.isRecoveringEventTap = false
+                self.tapRecoveryAttempts = 0
+                eventTapLogger.notice("event tap rebuilt after retry")
+                return
+            }
+            self.scheduleTapRebuildRetry()
+        }
+        tapRecoveryWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
     }
 
     /// 把按键追加到当前活跃气泡；若不存在或已满，则新建气泡。
