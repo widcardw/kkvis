@@ -19,3 +19,5 @@ build/
 # 其他
 *.swp
 *~
+
+.trace/
