@@ -142,7 +142,8 @@ secure input 不会给 tap 发 disable 回调，所以新增 0.25s 健康检查�
 - 只在该模式且 `displayedKeys` 非空时启动 1s 定时器；清空后自动停，不常驻。
 - `reconcileDisplayedKeys()` 移除“不在 pressed、且已过 `releaseDuration`（或没有 `releaseTime`）”的键，取消残留 timer，bump `revision`。
 - 正常释放仍靠原有 timer 准时删除；watchdog 只兜底“timer 丢了 / 更新丢了”的情况。
-- 代价：极端情况下最多晚 1s 删除；正常路径不受影响。
+- **物理键状态对账**：对 `pressedKeyCodes` 里的键查询 `CGEventSource.keyState(.combinedSessionState, key:)`；连续两次 watchdog 都看到“抬起”才清除（pressed + displayed + 计时器），避免瞬时误判。Fn（63）不在 key state 表里、结果不可靠，已跳过。
+- 代价：极端情况下最多晚 1–2s 删除；正常路径不受影响。真实按住的键经 6s 按住测试不会被误清。
 
 ### 4.4 切模式清 pressed
 
@@ -162,11 +163,12 @@ log show --last 10m --predicate 'subsystem == "win.widcard.kkvis"'
 - benchmark（roll 8/60，10s x1）：keycaps 16.4%、grouped 15.2%、stage 13.3%，与改动前在噪声范围内。
 - 空闲：1s 轮询版本测得 0.10%；0.25s 版本未单独复测（多 3 次/秒的轻量查询）。
 - SIGSTOP 1.5s、secure input 0.3s 均能恢复并清掉断档期间的残留。
+- 物理状态对账：按住 `a` / `⌘` 6 秒，经过 2 次以上 watchdog 仍保持显示，没有误清；正常按下/释放仍按 `releaseDuration` 显示和消失；对账后 benchmark 为 keycaps 16.1%、grouped 14.8%、stage 13.4%。
 - 测试期间遇到两个测试假阴性（不是产品问题）：macOS 把主窗口恢复成关闭状态，驱动没按到“开始显示”；驱动在窗口关闭时会先等 5s 找按钮，检查时机太早会误判 tap 死。最终用不经过 AX 等待的按住键工具、换未用过的 keycode 36 复检，确认 tap 活着。
 
 ### 4.7 仍然存在的残余风险
 
-1. 如果 keyUp 在**没有任何 tap disable / secure input 迹象**的情况下被系统静默丢弃，`pressedKeyCodes` 仍可能留下幽灵；因为它可能是真的按住，watchdog 不能安全清除。下一次同键 keyUp 会自愈。
+1. keyUp 在**没有任何 tap disable / secure input 迹象**的情况下被系统静默丢弃时，现在由物理键状态对账兜底：系统状态显示已抬起、且连续两次 watchdog 都如此，就会清掉 pressed/displayed（约 2s 内）。残余风险是 `CGEventSourceKeyState` 对个别外设/键（已跳过 Fn）可能不准；如果查询结果不可靠，仍可能误留或误清。
 2. secure input 用 0.25s 轮询（无通知），短于轮询窗口的 secure input 仍可能漏检。
 3. 重建 tap 的瞬间可能丢 1–2 个事件（毫秒级），对按键显示可接受。
 
