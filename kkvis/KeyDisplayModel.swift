@@ -70,6 +70,8 @@ final class KeyDisplayModel {
     @ObservationIgnored private var isRecoveringEventTap = false
     /// keycaps 的兜底自愈：显示列表里"已松开且超过释放期限"的键，即使释放计时器丢了也要移除。
     @ObservationIgnored private var keycapsWatchdogWorkItem: DispatchWorkItem?
+    /// 连续两次 watchdog 都看到物理状态为"抬起"的 pressed 键才清除，避免瞬时误判。
+    @ObservationIgnored private var keysSeenPhysicallyUp: Set<UInt16> = []
     /// 低频 tap 健康检查：secure input 不会发 disable 回调，只能主动探测；
     /// 同时兜住"没有回调但 tap 已失效"的情况。
     @ObservationIgnored private var tapHealthWorkItem: DispatchWorkItem?
@@ -195,6 +197,7 @@ final class KeyDisplayModel {
         secureInputRecoveryWorkItem?.cancel()
         secureInputRecoveryWorkItem = nil
         wasSecureInputActive = false
+        keysSeenPhysicallyUp.removeAll()
         releaseWorkItems.values.forEach { $0.cancel() }
         releaseWorkItems.removeAll()
         stageClearWorkItem?.cancel()
@@ -331,6 +334,7 @@ final class KeyDisplayModel {
         displayStyle = style
         keycapsWatchdogWorkItem?.cancel()
         keycapsWatchdogWorkItem = nil
+        keysSeenPhysicallyUp.removeAll()
         releaseWorkItems.values.forEach { $0.cancel() }
         releaseWorkItems.removeAll()
         stageClearWorkItem?.cancel()
@@ -525,7 +529,8 @@ final class KeyDisplayModel {
 
     /// 只在 keycaps 且屏幕上还有键时启动 1s watchdog；显示列表清空后自动停。
     private func ensureKeycapsWatchdog() {
-        guard isMonitoring, displayStyle == .keycaps, !displayedKeys.isEmpty else { return }
+        guard isMonitoring, displayStyle == .keycaps else { return }
+        guard !displayedKeys.isEmpty || !pressedKeyCodes.isEmpty else { return }
         guard keycapsWatchdogWorkItem == nil else { return }
         scheduleKeycapsWatchdogTick()
     }
@@ -543,13 +548,60 @@ final class KeyDisplayModel {
     private func keycapsWatchdogTick() {
         guard isMonitoring, displayStyle == .keycaps else { return }
         reconcileDisplayedKeys()
-        if !displayedKeys.isEmpty {
+        if !displayedKeys.isEmpty || !pressedKeyCodes.isEmpty {
             scheduleKeycapsWatchdogTick()
         }
     }
 
+    /// 用系统记录的物理按键状态兜住"keyUp 静默丢失"：连续两次 watchdog 都看到
+    /// 某个 pressed 键其实已经抬起，就把它从 pressed/displayed 里清掉。
+    private func reconcilePhysicallyReleasedPressedKeys() {
+        guard displayStyle == .keycaps, !pressedKeyCodes.isEmpty else {
+            keysSeenPhysicallyUp.removeAll()
+            return
+        }
+
+        let pressed = Set(pressedKeyCodes)
+        // pressed 里已经没有的键，清掉上一轮记录。
+        keysSeenPhysicallyUp.formIntersection(pressed)
+
+        var released: [UInt16] = []
+        for code in pressed {
+            // Fn 在部分键盘/系统上不在 key state 表里，查询结果不可靠，跳过。
+            if code == 63 {
+                keysSeenPhysicallyUp.remove(code)
+                continue
+            }
+            if CGEventSource.keyState(.combinedSessionState, key: code) {
+                keysSeenPhysicallyUp.remove(code)
+            } else if keysSeenPhysicallyUp.contains(code) {
+                released.append(code)
+            } else {
+                keysSeenPhysicallyUp.insert(code)
+            }
+        }
+
+        guard !released.isEmpty else { return }
+        for code in released {
+            keysSeenPhysicallyUp.remove(code)
+            releaseWorkItems[code]?.cancel()
+            releaseWorkItems[code] = nil
+            releaseTimes[code] = nil
+            pressCounts[code] = nil
+            displayedKeys.removeAll { $0.keyCode == code }
+            if lastCharacterKeyCode == code {
+                lastCharacterKeyCode = nil
+            }
+            eventTapLogger.notice("keycaps dropped physically released key \(code, privacy: .public)")
+        }
+        pressedKeyCodes.removeAll { released.contains($0) }
+        revision &+= 1
+    }
+
     /// 兜底：显示列表里"已松开且超过释放期限"的键，即使释放计时器丢了也要移除。
     private func reconcileDisplayedKeys() {
+        reconcilePhysicallyReleasedPressedKeys()
+
         let now = ProcessInfo.processInfo.systemUptime
         var removed: [UInt16] = []
         displayedKeys.removeAll { key in
