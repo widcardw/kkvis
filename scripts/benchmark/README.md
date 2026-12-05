@@ -90,6 +90,7 @@ grouped      15.2%   15.2
 - **后台负载会让绝对值波动 ±1–2 点**（Chrome、WindowServer、Xcode 索引都会影响）。比较小差异时，务必在同一会话里交替 A/B，不要跨时间比较单次数值。
 - 只测 kkvis 进程 CPU，**不含 WindowServer / GPU / 电量**；需要时配合 Activity Monitor 或 `powermetrics`。
 - 合成的按键走 `.cghidEventTap`，kkdriver 会检查 key-sink 是否成为前台；如果失败会直接退出，避免把按键打进别的 App。
+- kkdriver 结束时会先逐个释放按键（间隔 2ms），再等 0.8s 才退出。如果驱动释放后立刻退出，系统可能在目标 App 处理前丢掉最后一批 keyUp，看起来像“按键滞留”（实测 6 轮里有 1 轮），排查 App 侧问题时要使用带等待的驱动。
 - 本工具是本地性能回归用，不适合 CI（CI 环境没有辅助功能 / 输入监控权限）。
 
 ## kkdriver 单独使用

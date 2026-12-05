@@ -172,8 +172,11 @@ func post(_ code: CGKeyCode, _ down: Bool) {
 }
 
 func releaseAll() {
+    // 留一点间隔：一批 keyUp 紧贴着进程退出时，系统可能在目标 App 处理完之前丢弃它们，
+    // 造成“按键滞留”的假阳性（实测驱动立刻退出时 6 轮里有 1 轮出现）。
     for code in heldKeys {
         post(code, false)
+        usleep(2_000)
     }
     heldKeys.removeAll()
 }
@@ -186,6 +189,7 @@ func installSignalHandlers() {
         let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
         source.setEventHandler {
             releaseAll()
+            usleep(200_000)
             print("\nkkdriver: interrupted, released keys")
             fflush(stdout)
             exit(130)
@@ -330,6 +334,8 @@ default:
 }
 
 releaseAll()
+// 给目标 App / 系统时间消化最后一批 keyUp，再退出。
+RunLoop.current.run(until: Date().addingTimeInterval(0.8))
 print("DONE")
 fflush(stdout)
 #endif
