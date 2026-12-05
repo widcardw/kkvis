@@ -51,6 +51,10 @@ final class KeyDisplayModel {
     private(set) var groups: [KeyGroup] = []
     private(set) var stageHasFilled = false
     private(set) var stageIsHidden = false
+    /// 显示内容版本号：每次会改变浮层内容的操作 +1。
+    /// `KeyOverlayController` 只观察它（外加低频的 stageHasFilled / stageIsHidden / displayStyle），
+    /// 避免一次按键触发 2–3 次 Observation 回调 + 主队列跳转。
+    private(set) var revision: UInt64 = 0
     var showPermissionAlert = false
     private(set) var displayStyle = KeyDisplayStyle.keycaps
 
@@ -153,6 +157,7 @@ final class KeyDisplayModel {
         pressCounts.removeAll()
         releaseTimes.removeAll()
         lastCharacterKeyCode = nil
+        revision &+= 1
     }
 
     func openInputMonitoringSettings() {
@@ -292,9 +297,22 @@ final class KeyDisplayModel {
         if style == .stage {
             recordStageInput()
         }
+        revision &+= 1
     }
 
     fileprivate func handle(keyCode: UInt16, isDown: Bool, isModified: Bool = false, hasNonShiftModifier: Bool = false) {
+        // 自动重复（按住不放的 keyDown）和"松开未按下的键"不改变任何显示状态，
+        // 直接返回，避免它们也发 revision 通知造成无谓重绘。
+        if isDown {
+            guard !pressedKeyCodes.contains(keyCode) else { return }
+        } else {
+            guard pressedKeyCodes.contains(keyCode) else { return }
+        }
+        handleImpl(keyCode: keyCode, isDown: isDown, isModified: isModified, hasNonShiftModifier: hasNonShiftModifier)
+        revision &+= 1
+    }
+
+    private func handleImpl(keyCode: UInt16, isDown: Bool, isModified: Bool = false, hasNonShiftModifier: Bool = false) {
         if isDown {
             guard !pressedKeyCodes.contains(keyCode) else { return }
 
@@ -742,6 +760,7 @@ final class KeyDisplayModel {
         stageLastActivityTime = nil
         stageHasFilled = false
         stageClearWorkItem = nil
+        revision &+= 1
     }
 
     private func recordStageInput() {
@@ -775,6 +794,7 @@ final class KeyDisplayModel {
             self.groups.removeAll { $0.id == groupId }
             self.groupExpirationWorkItems[groupId] = nil
             self.groupWidthCache[groupId] = nil
+            self.revision &+= 1
         }
         groupExpirationWorkItems[groupId] = workItem
         DispatchQueue.main.asyncAfter(deadline: .now() + groupDuration, execute: workItem)
@@ -801,6 +821,7 @@ final class KeyDisplayModel {
         releaseWorkItems[keyCode]?.cancel()
         releaseWorkItems[keyCode] = nil
         displayedKeys.removeAll { $0.keyCode == keyCode }
+        revision &+= 1
     }
 }
 

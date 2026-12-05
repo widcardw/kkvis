@@ -112,7 +112,7 @@ enum KeyOverlayLayout {
             return .zero
         }
 
-        let keySize = configuration.fontSize + configuration.keyPadding * 2 + 12
+        let keySize = keycapSize(configuration: configuration)
         let spacing = keys.indices.dropFirst().reduce(CGFloat.zero) { total, index in
             total + Self.spacing(
                 between: keys[index - 1],
@@ -125,6 +125,22 @@ enum KeyOverlayLayout {
             width: CGFloat(keys.count) * keySize + spacing + 20,
             height: keySize + 20
         )
+    }
+
+    /// 单个键帽的边长（与 KeycapsOverlayView 中一致）。
+    static func keycapSize(configuration: KeyOverlayConfiguration) -> CGFloat {
+        configuration.fontSize + configuration.keyPadding * 2 + 12
+    }
+
+    /// keycaps 面板的**固定**尺寸。
+    /// 键数变化只影响内容，不再触发窗口 `setContentSize`——否则每次按键都会在 update 里
+    /// 触发一次 `_oldPlaceWindow` → 同步 `layoutViewTree` → `NSHostingView.layout`，
+    /// 等于把整棵树布局两遍。内容按 `position` 的水平对齐方式贴边/居中。
+    static func keycapsPanelSize(configuration: KeyOverlayConfiguration) -> NSSize {
+        let screen = resolveScreen(target: configuration.screenTarget)
+        let visibleWidth = screen?.visibleFrame.width ?? 1440
+        let width = max(120, visibleWidth - configuration.edgeMargin * 2)
+        return NSSize(width: width, height: keycapSize(configuration: configuration) + 20)
     }
 
     /// 分组模式同时可见的气泡槽位数上限。面板高度按此固定，

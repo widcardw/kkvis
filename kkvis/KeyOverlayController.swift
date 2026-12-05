@@ -10,6 +10,9 @@ private final class KeyOverlayPresentation {
     var pressedKeyCodes: [UInt16] = []
     var stageHasFilled = false
     var groups: [KeyGroup] = []
+    /// 面板尺寸由 controller 在 update 里算好；`KeyOverlayView.body` 只读它，
+    /// 不再重复调用 `KeyOverlayLayout.size(for:)`。
+    var panelSize: NSSize = .zero
 
     var configuration = KeyOverlayConfiguration(
         position: .bottomCenter,
@@ -64,6 +67,8 @@ final class KeyOverlayController {
     /// （每次重绘的成本主要在 SwiftUI 视图树更新，而不是我们的计算。）
     private static let updateInterval: TimeInterval = 0.033
     @ObservationIgnored private var pendingUpdateWorkItem: DispatchWorkItem?
+    /// 最近一次待渲染的快照。高频输入时只保留最新一份，中间态不渲染。
+    @ObservationIgnored private var pendingUpdate: PendingUpdate?
     @ObservationIgnored private var defaultsObserver: NSObjectProtocol?
     @ObservationIgnored private var defaultsRefreshWorkItem: DispatchWorkItem?
     /// 屏幕参数（visibleFrame 等）变化期间（进入/退出全屏、切换分辨率）暂停重定位，
@@ -142,9 +147,9 @@ final class KeyOverlayController {
     private func observeModelChanges() {
         guard let model = observedModel else { return }
         withObservationTracking {
-            _ = model.displayedKeys
-            _ = model.groups
-            _ = model.pressedKeyCodes
+            // revision 覆盖 displayedKeys / groups / pressedKeyCodes 的所有变化：
+            // 一次按键只触发一次回调，而不是每个属性各触发一次。
+            _ = model.revision
             _ = model.stageHasFilled
             _ = model.stageIsHidden
             // 必须一起追踪 displayStyle：切换显示模式时上面几个值可能都不变，
@@ -169,12 +174,22 @@ final class KeyOverlayController {
                     stageHasFilled: model.stageHasFilled,
                     stageIsHidden: model.stageIsHidden,
                     configuration: configuration,
-                    // 仅模式切换需要立刻生效；普通按键走 16ms 节流合并，
+                    // 仅模式切换需要立刻生效；普通按键走 33ms 固定窗口节流合并，
                     // 否则高频输入时每个键都会触发一次完整重绘。
                     force: styleChanged
                 )
             }
         }
+    }
+
+    /// 一次待执行的面板更新快照。
+    private struct PendingUpdate {
+        var keys: [DisplayedKey]
+        var groups: [KeyGroup]
+        var pressedKeyCodes: [UInt16]
+        var stageHasFilled: Bool
+        var stageIsHidden: Bool
+        var configuration: KeyOverlayConfiguration
     }
 
     func scheduleUpdate(
@@ -186,36 +201,49 @@ final class KeyOverlayController {
         configuration: KeyOverlayConfiguration,
         force: Bool = false
     ) {
-        // 用 DispatchWorkItem 合并更新，而不是每次按键都创建/取消一个 Task。
-        // Task + Task.sleep 在高频按键下会产生大量并发任务对象，CPU 开销明显。
-        pendingUpdateWorkItem?.cancel()
+        pendingUpdate = PendingUpdate(
+            keys: keys,
+            groups: groups,
+            pressedKeyCodes: pressedKeyCodes,
+            stageHasFilled: stageHasFilled,
+            stageIsHidden: stageIsHidden,
+            configuration: configuration
+        )
+
         if force {
+            pendingUpdateWorkItem?.cancel()
             pendingUpdateWorkItem = nil
-            update(
-                keys: keys,
-                groups: groups,
-                pressedKeyCodes: pressedKeyCodes,
-                stageHasFilled: stageHasFilled,
-                stageIsHidden: stageIsHidden,
-                configuration: configuration
-            )
+            performPendingUpdate()
             return
         }
 
-        let workItem = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            self.pendingUpdateWorkItem = nil
-            self.update(
-                keys: keys,
-                groups: groups,
-                pressedKeyCodes: pressedKeyCodes,
-                stageHasFilled: stageHasFilled,
-                stageIsHidden: stageIsHidden,
-                configuration: configuration
-            )
+        // 固定窗口节流：同一窗口内只保留最新快照，窗口结束时渲染一次。
+        // 与旧的"尾沿去抖"相比，不会因为事件间隔 < 33ms 而无限推迟（高频滚键时
+        // 旧实现可能整段时间一次都不刷新，停手后补一大帧）；窗口内从不排第二个任务，
+        // 所以一组 keyUp/keyDown 只会合并成一次更新（leading + trailing 会多渲染一次）。
+        if pendingUpdateWorkItem == nil {
+            let workItem = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.pendingUpdateWorkItem = nil
+                self.performPendingUpdate()
+            }
+            pendingUpdateWorkItem = workItem
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.updateInterval, execute: workItem)
         }
-        pendingUpdateWorkItem = workItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.updateInterval, execute: workItem)
+    }
+
+    /// 执行最近一次快照；没有待执行内容时直接返回。
+    private func performPendingUpdate() {
+        guard let snapshot = pendingUpdate else { return }
+        pendingUpdate = nil
+        update(
+            keys: snapshot.keys,
+            groups: snapshot.groups,
+            pressedKeyCodes: snapshot.pressedKeyCodes,
+            stageHasFilled: snapshot.stageHasFilled,
+            stageIsHidden: snapshot.stageIsHidden,
+            configuration: snapshot.configuration
+        )
     }
 
     func update(
@@ -262,14 +290,23 @@ final class KeyOverlayController {
             return
         }
 
+        // 面板尺寸在创建/刷新 body 之前算好：KeyOverlayView 只读 presentation.panelSize。
+        let panelSize: NSSize
+        switch configuration.displayStyle {
+        case .grouped:
+            panelSize = KeyOverlayLayout.size(forGroups: visibleGroups, configuration: configuration)
+        case .stage:
+            panelSize = KeyOverlayLayout.size(for: visibleKeys, configuration: configuration)
+        case .keycaps:
+            // 固定宽度：键数变化不再 resize 窗口，避免 update 里的同步整树布局。
+            panelSize = KeyOverlayLayout.keycapsPanelSize(configuration: configuration)
+        }
+        if presentation.panelSize != panelSize {
+            presentation.panelSize = panelSize
+        }
+
         // 启动早期（NSApplication 尚未就绪）不创建面板，直接跳过本次更新。
         guard let panel = makePanelIfNeeded() else { return }
-        let panelSize: NSSize
-        if configuration.displayStyle == .grouped {
-            panelSize = KeyOverlayLayout.size(forGroups: visibleGroups, configuration: configuration)
-        } else {
-            panelSize = KeyOverlayLayout.size(for: visibleKeys, configuration: configuration)
-        }
         let previousMinY = panel.frame.minY
         let sizeChanged = panel.frame.size != panelSize
         if sizeChanged {
@@ -390,7 +427,11 @@ final class KeyOverlayController {
         panel.ignoresMouseEvents = true
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
-        panel.contentView = NSHostingView(rootView: KeyOverlayView(presentation: presentation))
+        let hostingView = NSHostingView(rootView: KeyOverlayView(presentation: presentation))
+        // 面板尺寸完全由 controller 通过 setContentSize 控制；禁止 hosting view
+        // 再按 SwiftUI 内容固有尺寸创建 min/intrinsic/max 约束，减少每轮布局测量。
+        hostingView.sizingOptions = []
+        panel.contentView = hostingView
         self.panel = panel
         return panel
     }
@@ -426,13 +467,19 @@ private struct KeyOverlayView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
             } else {
                 let visibleKeys = presentation.visibleKeys
-                let panelSize = KeyOverlayLayout.size(for: visibleKeys, configuration: configuration)
+                // 尺寸由 controller 算好，body 不再重复测量；固定面板宽度下内容按
+                // position 的水平对齐方式贴边/居中（10pt 内边距与旧的面板留白一致）。
                 KeycapsOverlayView(
                     keys: visibleKeys,
                     pressedKeyCodes: presentation.pressedKeyCodes,
                     configuration: configuration
                 )
-                .frame(width: panelSize.width, height: panelSize.height, alignment: .center)
+                .padding(.horizontal, 10)
+                .frame(
+                    width: presentation.panelSize.width,
+                    height: presentation.panelSize.height,
+                    alignment: Alignment(horizontal: configuration.position.horizontalAlignment, vertical: .center)
+                )
             }
         }
         .background(.clear)

@@ -235,22 +235,63 @@ enum KeyLabel {
         isModifier(keyCode) || specialKeyCodes.contains(keyCode)
     }
 
+    /// stage 字符宽度缓存：每次追加和裁剪都会测量字符宽度（裁剪时还要测被移除的字符），
+    /// 相同 label / 字号 / 字体 / ×N 直接复用。
+    private struct StageWidthCacheKey: Hashable {
+        let label: String
+        let fontSize: CGFloat
+        let fallbackFamily: String
+        let pressCount: Int
+    }
+
+    private static var stageWidthCache: [StageWidthCacheKey: CGFloat] = [:]
+    private static let stageWidthCacheLimit = 256
+
     static func stageWidth(
         for key: DisplayedKey,
         characterMode: KeyCharacterMode,
         fontSize: CGFloat,
         fallbackFontFamily: String
     ) -> CGFloat {
-        let label = name(for: key, mode: characterMode) as NSString
+        let label = name(for: key, mode: characterMode)
+        let cacheKey = StageWidthCacheKey(
+            label: label,
+            fontSize: fontSize,
+            fallbackFamily: fallbackFontFamily,
+            pressCount: key.pressCount
+        )
+        if let cached = stageWidthCache[cacheKey] {
+            return cached
+        }
+        let width = measureStageWidth(
+            label: label,
+            pressCount: key.pressCount,
+            fontSize: fontSize,
+            fallbackFontFamily: fallbackFontFamily
+        )
+        if stageWidthCache.count >= stageWidthCacheLimit {
+            stageWidthCache.removeAll(keepingCapacity: false)
+        }
+        stageWidthCache[cacheKey] = width
+        return width
+    }
+
+    private static func measureStageWidth(
+        label: String,
+        pressCount: Int,
+        fontSize: CGFloat,
+        fallbackFontFamily: String
+    ) -> CGFloat {
+        let nsLabel = label as NSString
         let font = KeyOverlayFont.nsFont(
             size: fontSize,
             weight: .semibold,
             fallbackFamily: fallbackFontFamily
         )
-        let labelWidth = label.size(withAttributes: [.font: font]).width
-        guard key.pressCount >= 2 else { return labelWidth }
+        let labelWidth = nsLabel.size(withAttributes: [.font: font]).width
+        guard pressCount >= 2 else { return labelWidth }
 
-        let badge = "×\(key.pressCount)" as NSString
+        let badge = "×\(pressCount)" as NSString
         let badgeFont = KeyOverlayFont.badgeNSFont(
             size: max(10, fontSize * 0.55),
             weight: .semibold
