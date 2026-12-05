@@ -322,9 +322,9 @@ struct ContentView: View {
                             .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 13))
                     } else {
                         HStack(spacing: 8) {
-                            previewKey("A")
-                            previewKey("⌘")
-                            previewKey("␣")
+                            previewKeycap("A")
+                            previewKeycap("⌘")
+                            previewKeycap("␣")
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 12)
@@ -387,15 +387,6 @@ struct ContentView: View {
                         value: $keyPadding,
                         range: 0...18,
                         valueLabel: "\(Int(keyPadding)) pt"
-                    )
-                }
-
-                if displayStyleRawValue == KeyDisplayStyle.keycaps.rawValue {
-                    settingSlider(
-                        "键帽间距",
-                        value: $keycapSpacing,
-                        range: 0...24,
-                        valueLabel: "\(Int(keycapSpacing)) pt"
                     )
                 }
             }
@@ -531,7 +522,7 @@ struct ContentView: View {
 
     var keycapsSettingsSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            sectionHeading("键帽设置", subtitle: "松开后保留一段时间，可自定义配色与按下时的立体效果")
+            sectionHeading("键帽设置", subtitle: "松开后保留一段时间，可调整间距、配色与按下时的立体效果")
 
             settingSlider(
                 "松开后显示",
@@ -543,6 +534,13 @@ struct ContentView: View {
                     releaseDuration
                 ),
                 step: 0.1
+            )
+
+            settingSlider(
+                "键帽间距",
+                value: $keycapSpacing,
+                range: 0...24,
+                valueLabel: "\(Int(keycapSpacing)) pt"
             )
 
             Divider().opacity(0.3)
@@ -799,16 +797,32 @@ struct ContentView: View {
         }
     }
 
-    func previewKey(_ title: String) -> some View {
-        Text(title)
-            .font(.system(size: 13, weight: .semibold, design: .rounded))
-            .foregroundStyle(.white)
-            .frame(width: 38, height: 38)
-            .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
-            .overlay {
-                RoundedRectangle(cornerRadius: 9)
-                    .strokeBorder(.white.opacity(0.18), lineWidth: 1)
-            }
+    /// 显示模式里的键帽预览：与浮层一样用"侧壁 + 主体"两层，露出底部月牙，
+    /// 跟随用户选择的配色和"按下时的立体效果"开关。
+    func previewKeycap(_ title: String) -> some View {
+        let size: CGFloat = 38
+        let corner = size * 0.25
+        let depth = keycapPressEffect ? min(3, size * 0.09) : 0
+        let theme = KeycapTheme(rawValue: keycapThemeRawValue) ?? .dark
+
+        return ZStack(alignment: .top) {
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .fill(theme.sidewallFill)
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .fill(theme.bodyFill)
+                .frame(height: max(0, size - depth))
+            Text(title)
+                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                .foregroundStyle(theme.textColor)
+                .offset(y: -depth / 2)
+                .frame(width: size, height: size)
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .strokeBorder(theme.strokeColor, lineWidth: 1)
+        }
     }
 #endif
 }
