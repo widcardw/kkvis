@@ -79,9 +79,9 @@
 
 - `KeyOverlayLayout` 承载全部几何计算。
 - grouped 面板尺寸**固定**（宽 = 屏幕可用宽度 × 占比；高 = 4 个气泡槽位），气泡底部对齐，旧气泡原地淡出、剩余气泡不动。
-- grouped 动画只用 `.opacity`；"上浮"由 VStack 布局产生，不用 `.move(edge:.top)`（会瞬移到顶部）。
-- keycaps 立体效果：两层完整圆角矩形（上层矮 `depth`），底部露出月牙；**不用矩形条**（圆角不匹配会像一根棍子）。开启立体效果时不画外投影（会盖住月牙）。
-- keycaps 主题 `KeycapTheme`：`bodyFill` / `sidewallFill` / `textColor` / `strokeColor` / `shadowColor`。仅 keycaps 支持，stage/grouped 固定深色。
+- grouped 动画只用 `.opacity`；"上浮"由 VStack 布局产生，不用 `.move(edge:.top)`（会瞬移到顶部）。**不要按 `keys.count` 做动画**：每次按键都会重跑整行布局（见性能要点）。
+- keycaps 立体效果：两层完整圆角矩形（上层矮 `depth`），底部露出月牙；**不用矩形条**（圆角不匹配会像一根棍子）。不画外投影（三种模式统一无阴影，性能考虑）。按下/松开**瞬时切换 `depth`，不做缓动动画**。
+- keycaps 主题 `KeycapTheme`：`bodyFill` / `sidewallFill` / `textColor` / `strokeColor`。仅 keycaps 支持，stage/grouped 固定深色。
 
 ---
 
@@ -121,7 +121,7 @@
 - **浮层订阅必须在 App 层建立**：`KeyOverlayController.observe(model:)` 在 `KKVisApp.init()` 里调用。若放在 `ContentView.onAppear`，窗口关闭后无人重建 `withObservationTracking`（one-shot），浮层将不再响应按键。
 - **订阅必须包含 `displayStyle`**：切换显示模式时 `displayedKeys`/`groups` 等可能都不变，漏追踪它会导致浮层继续按旧模式渲染（曾出现"切到分组/Stage 仍按 keycaps 显示"）。
 - **配置从 UserDefaults 读取**：`KeyOverlayConfiguration.load()` 读取与 `@AppStorage` 同一批键；`KeyOverlayController` 监听 `UserDefaults.didChangeNotification` 刷新浮层，因此配置不依赖设置窗口是否打开。UserDefaults 是显示模式的权威来源，`refreshFromDefaults()` 会把它同步回 `model.setDisplayStyle`（托盘改模式时窗口可能没开）。
-- 模式/配置切换用 `scheduleUpdate(..., force: true)` 跳过 16ms 节流，立即生效。
+- 模式/配置切换用 `scheduleUpdate(..., force: true)` 跳过 33ms 固定窗口节流，立即生效。
 - **NSPanel 不能在 App.init 阶段创建**：`NSApplication` 单例此时尚未就绪，创建 `NSPanel` 会触发
   `More than one NSApplication instance was created` 警告。用 `KeyOverlayController.allowPanelCreation()`
   门控，`makePanelIfNeeded()` 在未放行时返回 nil（`update()` 直接跳过），放行时机为窗口 `onAppear`。
@@ -147,7 +147,16 @@
 - 内存基线：Release 常驻约 50MB（phys_footprint，峰值 ~74MB），几乎全是 SwiftUI/AppKit 运行时开销；实测长时间运行与频繁操作不增长，无泄漏。未创建浮层面板时约 10MB。
 - **UserDefaults 通知需过滤**：`didChangeNotification` 也会因系统写入（窗口 frame 等）触发，`refreshFromDefaultsIfConfigurationChanged()` 比对配置签名后才刷新，避免无谓的强制重绘。
 - 实测空闲 CPU 0.0–0.1%，Energy Impact Low。
-- 面板更新节流 33ms（30fps）：按键显示不需要 60fps，重绘次数减半后 grouped 从 38% 降到 23% 单核。
+- 面板更新用 **33ms 固定窗口节流**（最多 30fps）：窗口内只保留最新快照，窗口结束时渲染一次；首次出现/模式切换用 `force: true` 立即更新。**不要用 leading + trailing**：一组 keyUp/keyDown 会多渲染一次，实测 keycaps 反而多约 3 个点。
+- **不要给按键追加做 SwiftUI 布局动画**：
+  - grouped 的 `.animation(value: groups.map { $0.keys.count })` 让每次按键重跑整行布局，实测 grouped 50% → 16%；
+  - stage 的 `.animation(value: keys)` 同理，40% → 14%；
+  - 新建/删除气泡的 `.transition(.opacity)` + `.animation(value: groups.map(\.id))` 保留（低频，观感需要）。
+- keycaps 面板尺寸**固定**为「屏幕可用宽度 − 2×edgeMargin」，内容按 `position` 水平对齐；键数变化不再 `setContentSize`，消除 `update` 内 `_oldPlaceWindow` → 同步 `layoutViewTree` 的整树布局（固定 vs 动态面板 A/B：约低 3 个点）。`NSHostingView.sizingOptions = []`。
+- **观察合并**：`KeyDisplayModel.revision` 每次改变浮层内容 +1；controller 只观察 `revision` + `stageHasFilled` / `stageIsHidden` / `displayStyle`。不要再逐个观察 `displayedKeys` / `groups` / `pressedKeyCodes`（一次按键 2–3 次回调 + 主队列跳转）。新增会改显示状态的异步路径（过期、清空等）必须 `revision &+= 1`。
+- `KeyLabel.stageWidth` 有 256 项字符宽度缓存（stage 追加/裁剪高频测量）。
+- 性能回归用 `scripts/benchmark/benchmark.sh`（合成按键 + `ps cputime`），见 `scripts/benchmark/README.md`。需要终端「辅助功能」和 App「输入监控」；结果受后台负载影响 ±1–2 点，小差异要在同一会话交替 A/B。grouped 用 leading 对齐（左下/右下）比居中约低 1 个点，且变宽时左边缘固定、观感更稳。
+- **浮层三种模式统一不使用外投影（阴影）**：keycaps 曾只在关闭按压效果时挂 shadow，实测 roll 8（8 键同时按住、60ms 轮换）press-off 场景 19.3% → 14.3%，收益约 5 个百分点；`KeycapShadowModifier` / `KeycapTheme.shadowColor` / stage 修饰键 `.shadow` 均已删除。若要恢复，做成独立开关、默认关。
 - **不要用 `Text(AttributedString)` 来关闭 ligature**：实测反而更慢（AttributedString 渲染路径开销更大）。
   按键都是单字符，出现连字的概率极低，保持 `Text(String)` 即可。
 - **定时器一律用 `DispatchWorkItem` + `asyncAfter`，不要用 `Task` + `Task.sleep`**：
@@ -177,6 +186,8 @@
 | `StatusBarController.swift` | 菜单栏图标与菜单 |
 
 项目使用 `project.pbxproj`（**Xcode 27 项目格式，`objectVersion = 110`**），源目录采用 `PBXFileSystemSynchronizedRootGroup`（`path = kkvis`）同步，新增 `.swift` 无需修改项目文件。
+
+性能回归工具在 `scripts/benchmark/`（`benchmark.sh` + `kkdriver.swift`，见该目录 README）。
 
 > **工具链统一为 Xcode 27.2**：本地开发、CI（`runs-on: xcode-27`，arm64 macOS 27 镜像，固定 `/Applications/Xcode_27.2.app`）都是 27.2。
 > 不再维护 Xcode 26 兼容：工程格式、`.icon` 编译、CI 命令都按 Xcode 27 走，不要为旧版 Xcode / 旧 macOS 加分支或兜底。
