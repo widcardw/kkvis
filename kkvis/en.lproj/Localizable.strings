@@ -120,3 +120,16 @@
 
 "键帽设置" = "Keycap settings";
 "松开后保留一段时间，可自定义配色与按下时的立体效果" = "Keep keycaps briefly after release; customize colors and the pressed depth effect";
+
+"触摸板" = "Trackpad";
+"在浮层中显示触摸板上的 1–4 指动作（实验性功能）" = "Show 1–4 finger gestures on the trackpad in the overlay (experimental)";
+"显示触摸板手指" = "Show trackpad fingers";
+"手指在触摸板上移动时显示 1–4 指；静止约 0.3 秒后隐藏。需要输入监控权限。" = "Show 1–4 fingers while they move on the trackpad; hide after about 0.3 seconds without motion. Requires Input Monitoring.";
+"当前系统不支持触摸板监测" = "Trackpad monitoring is not supported on this system";
+"触摸板 %lld 指" = "Trackpad, %lld fingers";
+
+"显示手势" = "Gestures to show";
+"%lld 指" = "%lld finger(s)";
+"手指在触摸板上移动时显示所选的手指数；静止约 0.3 秒后隐藏。需要输入监控权限。" = "Show the selected finger counts while they move on the trackpad; hide after about 0.3 seconds without motion. Requires Input Monitoring.";
+"未选择任何手势，触摸指示不会显示" = "No gestures selected; the touch indicator will not appear.";
+"开启后可选择要显示的手指数量" = "Enable this to choose which finger counts to show.";

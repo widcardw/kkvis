@@ -194,9 +194,21 @@ struct KeyOverlayConfiguration: Equatable {
     var keycapTheme: KeycapTheme
     /// 浮层显示目标屏幕。
     var screenTarget: OverlayScreenTarget
+    /// 是否显示触摸板 1–4 指动作（私有 MultitouchSupport，默认关闭）。
+    var trackpadIndicatorEnabled: Bool
+    /// 需要显示的触摸手指数（1–4）。默认 2/3/4，单指默认不显示。
+    var trackpadVisibleFingerCounts: Set<Int>
 }
 
 extension KeyOverlayConfiguration {
+    /// 位掩码：bit0=1 指、bit1=2 指、bit2=3 指、bit3=4 指。
+    /// 默认 0b1110：2/3/4 指显示，单指默认关闭（单指移动最频繁，很多用户不需要）。
+    static let defaultTrackpadFingerMask = 0b1110
+
+    static func trackpadFingerCounts(from mask: Int) -> Set<Int> {
+        Set((1...4).filter { mask & (1 << ($0 - 1)) != 0 })
+    }
+
     /// 从 UserDefaults（与 @AppStorage 同一批键）读取当前配置。
     /// 浮层据此渲染，不依赖设置窗口是否打开过。
     static func load(from defaults: UserDefaults = .standard) -> KeyOverlayConfiguration {
@@ -209,6 +221,9 @@ extension KeyOverlayConfiguration {
         func text(_ key: String, _ fallback: String) -> String {
             defaults.string(forKey: key) ?? fallback
         }
+
+        let trackpadMask = defaults.object(forKey: "overlay.trackpadFingerMask") as? Int
+            ?? Self.defaultTrackpadFingerMask
 
         var configuration = KeyOverlayConfiguration(
             position: OverlayPosition(rawValue: text("overlay.position", OverlayPosition.bottomCenter.rawValue)) ?? .bottomCenter,
@@ -229,7 +244,9 @@ extension KeyOverlayConfiguration {
             collapseRepeatedKeys: flag("overlay.collapseRepeatedKeys", true),
             keycapPressEffect: flag("overlay.keycapPressEffect", true),
             keycapTheme: KeycapTheme(rawValue: text("overlay.keycapTheme", KeycapTheme.dark.rawValue)) ?? .dark,
-            screenTarget: OverlayScreenTarget(storageValue: text("overlay.screenTarget", OverlayScreenTarget.followMouse.storageValue))
+            screenTarget: OverlayScreenTarget(storageValue: text("overlay.screenTarget", OverlayScreenTarget.followMouse.storageValue)),
+            trackpadIndicatorEnabled: flag("overlay.trackpadIndicatorEnabled", false),
+            trackpadVisibleFingerCounts: Self.trackpadFingerCounts(from: trackpadMask)
         )
         configuration.stageMaxCharacters = min(max(configuration.stageMaxCharacters, 1), 100)
         configuration.stageWidth = min(

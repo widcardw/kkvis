@@ -148,8 +148,7 @@ enum KeyOverlayLayout {
     static let groupedMaxVisibleBubbles = 4
 
     static func size(forGroups groups: [KeyGroup], configuration: KeyOverlayConfiguration) -> NSSize {
-        guard !groups.isEmpty else { return .zero }
-
+        // 面板尺寸固定，不依赖实际气泡数量：只有触摸气泡、没有按键气泡时也要有尺寸。
         let bubbleSpacing: CGFloat = 8
         // 面板宽度固定为"屏幕可用宽度 × 最大宽度占比"，避免气泡增减导致左右跳动。
         let panelWidth = min(

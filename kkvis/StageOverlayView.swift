@@ -5,6 +5,7 @@ struct StageOverlayView: View {
     let keys: [DisplayedKey]
     let pressedKeyCodes: [UInt16]
     let stageHasFilled: Bool
+    let trackpadTouchCount: Int
     let configuration: KeyOverlayConfiguration
 
     var body: some View {
@@ -50,18 +51,36 @@ struct StageOverlayView: View {
                 .frame(height: 1)
                 .accessibilityHidden(true)
 
-            HStack(spacing: 24) {
-                ForEach(StageModifier.allCases) { modifier in
-                    let isPressed = pressedKeyCodes.contains {
-                        modifier.keyCodes.contains($0)
+            ZStack {
+                HStack(spacing: 24) {
+                    ForEach(StageModifier.allCases) { modifier in
+                        let isPressed = pressedKeyCodes.contains {
+                            modifier.keyCodes.contains($0)
+                        }
+                        Text(modifier.symbol)
+                            .font(.system(size: 20, weight: .medium))
+                            // 不画外投影：与 keycaps 统一，避免每个符号一份离屏模糊。
+                            .foregroundStyle(isPressed ? Color.white : Color.white.opacity(0.38))
                     }
-                    Text(modifier.symbol)
-                        .font(.system(size: 20, weight: .medium))
-                        // 不画外投影：与 keycaps 统一，避免每个符号一份离屏模糊。
-                        .foregroundStyle(isPressed ? Color.white : Color.white.opacity(0.38))
+                }
+                .frame(maxWidth: .infinity, alignment: .center)
+
+                // 触摸图标固定在右侧，不挤动居中的修饰键；空槽位始终占宽，
+                // 出现/消失时修饰键不会左右跳。
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    if trackpadTouchCount > 0 {
+                        TrackpadFingerIcon(
+                            count: trackpadTouchCount,
+                            size: 20,
+                            color: .white
+                        )
+                    } else {
+                        Color.clear.frame(width: 20, height: 20)
+                    }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .center)
+            .frame(maxWidth: .infinity)
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 12)

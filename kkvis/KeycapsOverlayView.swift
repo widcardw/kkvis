@@ -4,6 +4,7 @@ import SwiftUI
 struct KeycapsOverlayView: View {
     let keys: [DisplayedKey]
     let pressedKeyCodes: [UInt16]
+    let trackpadTouchCount: Int
     let configuration: KeyOverlayConfiguration
 
     var body: some View {
@@ -22,6 +23,10 @@ struct KeycapsOverlayView: View {
                                 specialKeySpacing: 0
                             )
                     )
+            }
+            if trackpadTouchCount > 0 {
+                trackpadKeycap(keySize: keySize)
+                    .padding(.leading, keys.isEmpty ? 0 : configuration.keycapSpacing)
             }
         }
     }
@@ -81,6 +86,37 @@ struct KeycapsOverlayView: View {
         // 现在按下/松开瞬时切换 depth，立体效果保留、动画开销去掉。
         .overlay(alignment: .topTrailing) {
             repeatBadge(for: key)
+        }
+    }
+
+    /// 触摸板手指：和键帽同尺寸/同主题，但只是状态指示，不参与按压与重复计数。
+    private func trackpadKeycap(keySize: CGFloat) -> some View {
+        let pressDepth = configuration.keycapPressEffect ? min(3, keySize * 0.09) : 0
+        let depth = pressDepth
+        let corner = keySize * 0.25
+        let theme = configuration.keycapTheme
+
+        return ZStack(alignment: .top) {
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .fill(theme.sidewallFill)
+
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .fill(theme.bodyFill)
+                .frame(height: max(0, keySize - depth))
+
+            TrackpadFingerIcon(
+                count: trackpadTouchCount,
+                size: keySize * 0.56,
+                color: theme.textColor
+            )
+            .offset(y: -depth / 2)
+            .frame(width: keySize, height: keySize, alignment: .center)
+        }
+        .frame(width: keySize, height: keySize)
+        .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .strokeBorder(theme.strokeColor, lineWidth: 1)
         }
     }
 

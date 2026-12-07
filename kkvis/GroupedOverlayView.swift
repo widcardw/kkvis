@@ -3,6 +3,7 @@ import SwiftUI
 
 struct GroupedOverlayView: View {
     let groups: [KeyGroup]
+    let touchBubble: TouchBubble?
     let configuration: KeyOverlayConfiguration
 
     var body: some View {
@@ -15,6 +16,10 @@ struct GroupedOverlayView: View {
                     // 旧气泡上浮由 VStack 布局变化自然产生。
                     .transition(.opacity)
             }
+            if let touchBubble {
+                TouchBubbleView(bubble: touchBubble, configuration: configuration)
+                    .transition(.opacity)
+            }
         }
         // 气泡在固定高度的面板内始终底部对齐：新气泡从底部插入，
         // 旧气泡向上堆叠；旧气泡到期原地淡出，剩余气泡位置不动。
@@ -23,11 +28,39 @@ struct GroupedOverlayView: View {
             maxHeight: .infinity,
             alignment: Alignment(horizontal: configuration.position.horizontalAlignment, vertical: .bottom)
         )
-        .animation(.easeInOut(duration: 0.28), value: groups.map(\.id))
+        .animation(.easeInOut(duration: 0.28), value: animationIDs)
         // 不按 keys.count 做动画：每按一个键都触发一次 0.15s 的整行重排版，
         // 是 grouped 模式最大的 CPU 来源（实测约 80%）。宽度增长改为瞬时。
     }
 
+    private var animationIDs: [UUID] {
+        groups.map(\.id) + (touchBubble.map { [$0.id] } ?? [])
+    }
+}
+
+private struct TouchBubbleView: View {
+    let bubble: TouchBubble
+    let configuration: KeyOverlayConfiguration
+
+    var body: some View {
+        TrackpadFingerIcon(
+            count: bubble.fingerCount,
+            size: max(14, configuration.fontSize * 1.2),
+            color: .white
+        )
+        .fixedSize()
+        .padding(.horizontal, configuration.keyPadding + 10)
+        .padding(.vertical, configuration.keyPadding + 6)
+        .background(
+            .black.opacity(0.76),
+            in: RoundedRectangle(cornerRadius: 16, style: .circular)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .circular))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .circular)
+                .strokeBorder(.white.opacity(0.22), lineWidth: 1)
+        }
+    }
 }
 
 private struct GroupedBubble: View {

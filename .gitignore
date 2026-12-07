@@ -21,3 +21,6 @@ build/
 *~
 
 .trace/
+
+# 触摸板图标淘汰稿
+icon-assets/_unused/

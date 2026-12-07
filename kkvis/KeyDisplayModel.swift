@@ -46,6 +46,19 @@ struct KeyGroup: Identifiable, Equatable {
     }
 }
 
+/// grouped 模式下的一次触摸手势气泡。数量 1–4 原地变化，不拆成多个气泡。
+struct TouchBubble: Identifiable, Equatable {
+    let id: UUID
+    var fingerCount: Int
+    let createdAt: TimeInterval
+
+    init(id: UUID = UUID(), fingerCount: Int, createdAt: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        self.id = id
+        self.fingerCount = fingerCount
+        self.createdAt = createdAt
+    }
+}
+
 @MainActor
 @Observable
 final class KeyDisplayModel {
@@ -61,6 +74,14 @@ final class KeyDisplayModel {
     private(set) var revision: UInt64 = 0
     var showPermissionAlert = false
     private(set) var displayStyle = KeyDisplayStyle.keycaps
+    /// 触摸板当前手指数量（0 = 不显示）。与按键状态完全独立。
+    private(set) var trackpadTouchCount = 0
+    /// grouped 模式下当前触摸气泡；其它模式为 nil。
+    private(set) var touchBubble: TouchBubble?
+    /// 私有 MultitouchSupport 是可选功能，默认关闭。
+    private(set) var trackpadIndicatorEnabled = false
+    /// 需要显示的触摸手指数；默认 2/3/4，单指默认关闭。
+    private(set) var trackpadVisibleFingerCounts: Set<Int> = [2, 3, 4]
 
     @ObservationIgnored private var eventTap: CFMachPort?
     @ObservationIgnored private var runLoopSource: CFRunLoopSource?
@@ -88,6 +109,13 @@ final class KeyDisplayModel {
     /// Stage 内容总宽度缓存（避免每次按键全量重测）。
     /// 追加/合并时增量累加，裁剪时增量累减；配置或清空时置 nil 触发重算。
     @ObservationIgnored private var stageWidthCache: CGFloat?
+    @ObservationIgnored private let trackpadMonitor = TrackpadTouchMonitor()
+    @ObservationIgnored private var touchBubbleExpirationWorkItem: DispatchWorkItem?
+    /// 主线程按序号丢弃 stop/start 之间乱序到达的旧触摸帧。
+    @ObservationIgnored private var lastTrackpadSequence: UInt64 = 0
+    /// 最近一次过滤器发布的原始手指数（即使当前选择不显示也保留），
+    /// 用户修改"显示哪几指"时用它立即刷新。
+    @ObservationIgnored private var trackpadRawFingerCount = 0
     @ObservationIgnored private var releaseDuration = 0.5
     @ObservationIgnored private var groupDuration = 1.5
     @ObservationIgnored private var groupWidthRatioPercent = 40.0
@@ -112,6 +140,14 @@ final class KeyDisplayModel {
     private static let stageTextModifierKeyCodes: Set<UInt16> = [54, 55, 56, 58, 59, 60, 61, 62]
     private static let groupedTextModifierKeyCodes: Set<UInt16> = [54, 55, 56, 58, 59, 60, 61, 62]
 
+    init() {
+        trackpadMonitor.onCountChange = { [weak self] update in
+            MainActor.assumeIsolated {
+                self?.applyTrackpadTouch(update)
+            }
+        }
+    }
+
     func startMonitoring() {
         guard CGPreflightListenEventAccess() || CGRequestListenEventAccess() else {
             showPermissionAlert = true
@@ -122,6 +158,7 @@ final class KeyDisplayModel {
             isMonitoring = true
             ensureKeycapsWatchdog()
             startTapHealthMonitor()
+            syncTrackpadMonitor()
             return
         }
 
@@ -132,6 +169,7 @@ final class KeyDisplayModel {
         isMonitoring = true
         ensureKeycapsWatchdog()
         startTapHealthMonitor()
+        syncTrackpadMonitor()
     }
 
     /// 创建并启用 event tap。恢复流程会静默调用，失败由调用方决定是否提示权限。
@@ -189,6 +227,8 @@ final class KeyDisplayModel {
 
     func stopMonitoring() {
         isMonitoring = false
+        trackpadMonitor.stop()
+        clearTrackpadState()
         removeEventTap()
         keycapsWatchdogWorkItem?.cancel()
         keycapsWatchdogWorkItem = nil
@@ -350,6 +390,12 @@ final class KeyDisplayModel {
         displayedKeys.removeAll()
         groups.removeAll()
         groupWidthCache.removeAll()
+        touchBubbleExpirationWorkItem?.cancel()
+        touchBubbleExpirationWorkItem = nil
+        touchBubble = nil
+        if style == .grouped, trackpadTouchCount > 0 {
+            touchBubble = TouchBubble(fingerCount: trackpadTouchCount)
+        }
         // 切模式时也清 pressed：屏幕已经清空，保留幽灵 pressed 只会挡住后续 keyDown、
         // 让 pressedKeyCodes.isEmpty 永远为 false。下一次真实 keyDown 会重建状态。
         pressedKeyCodes.removeAll()
@@ -360,6 +406,111 @@ final class KeyDisplayModel {
             recordStageInput()
         }
         revision &+= 1
+    }
+
+    // MARK: - 触摸板手指
+
+    func setTrackpadIndicatorEnabled(_ enabled: Bool) {
+        guard trackpadIndicatorEnabled != enabled else { return }
+        trackpadIndicatorEnabled = enabled
+        if enabled {
+            if isMonitoring {
+                trackpadMonitor.start()
+            }
+        } else {
+            trackpadMonitor.stop()
+            clearTrackpadState()
+        }
+    }
+
+    func setTrackpadVisibleFingerCounts(_ counts: Set<Int>) {
+        let sanitized = Set(counts.filter { (1...4).contains($0) })
+        guard sanitized != trackpadVisibleFingerCounts else { return }
+        trackpadVisibleFingerCounts = sanitized
+        // 当前手指数量可能从"不显示"变为"显示"（或相反），立即重新评估。
+        applyTrackpadCount(trackpadRawFingerCount)
+    }
+
+    private func syncTrackpadMonitor() {
+        if trackpadIndicatorEnabled {
+            trackpadMonitor.start()
+        } else {
+            trackpadMonitor.stop()
+        }
+    }
+
+    private func applyTrackpadTouch(_ update: TrackpadTouchUpdate) {
+        guard update.sequence > lastTrackpadSequence else { return }
+        lastTrackpadSequence = update.sequence
+        let raw = (0...4).contains(update.count) ? update.count : 0
+        trackpadRawFingerCount = raw
+        guard isMonitoring, trackpadIndicatorEnabled else { return }
+        applyTrackpadCount(raw)
+    }
+
+    private func applyTrackpadCount(_ count: Int) {
+        let clamped = (1...4).contains(count) && trackpadVisibleFingerCounts.contains(count) ? count : 0
+        var changed = false
+
+        if displayStyle == .grouped {
+            if clamped > 0 {
+                touchBubbleExpirationWorkItem?.cancel()
+                touchBubbleExpirationWorkItem = nil
+                if var bubble = touchBubble {
+                    if bubble.fingerCount != clamped {
+                        bubble.fingerCount = clamped
+                        touchBubble = bubble
+                        changed = true
+                    }
+                } else {
+                    touchBubble = TouchBubble(fingerCount: clamped)
+                    changed = true
+                }
+            } else if touchBubble != nil {
+                scheduleTouchBubbleExpiration()
+            }
+        }
+
+        if trackpadTouchCount != clamped {
+            trackpadTouchCount = clamped
+            changed = true
+        }
+        if changed {
+            revision &+= 1
+        }
+    }
+
+    private func scheduleTouchBubbleExpiration() {
+        touchBubbleExpirationWorkItem?.cancel()
+        guard groupDuration > 0 else {
+            if touchBubble != nil {
+                touchBubble = nil
+                revision &+= 1
+            }
+            return
+        }
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.touchBubbleExpirationWorkItem = nil
+            guard self.displayStyle == .grouped, self.trackpadTouchCount == 0 else { return }
+            guard self.touchBubble != nil else { return }
+            self.touchBubble = nil
+            self.revision &+= 1
+        }
+        touchBubbleExpirationWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + groupDuration, execute: workItem)
+    }
+
+    private func clearTrackpadState() {
+        touchBubbleExpirationWorkItem?.cancel()
+        touchBubbleExpirationWorkItem = nil
+        let changed = trackpadTouchCount != 0 || touchBubble != nil
+        trackpadTouchCount = 0
+        trackpadRawFingerCount = 0
+        touchBubble = nil
+        if changed {
+            revision &+= 1
+        }
     }
 
     fileprivate func handle(keyCode: UInt16, isDown: Bool, isModified: Bool = false, hasNonShiftModifier: Bool = false) {

@@ -75,6 +75,17 @@
 
 ---
 
+## 3b. 触摸板手指显示（实验性）
+
+- 设置键 `overlay.trackpadIndicatorEnabled`，**默认关闭**；设置界面可开。另一个键 `overlay.trackpadFingerMask` 用位掩码选择要显示的 1–4 指（bit0..bit3），**默认 0b1110（2/3/4 指，单指默认关闭）**；空集合表示不显示。
+- 依赖私有 `MultitouchSupport.framework`，不能上 Mac App Store。C shim（`TrackpadTouchSupport.h/.c`）集中隔离 `Finger` 结构 ABI，Swift 只拿 `KKTouchContact`（identifier/state/x/y/size）。
+- C 回调约 120Hz，在框架线程执行；`TrackpadTouchFilter` 在锁内判断，**只在手指数量或显隐变化时**切主线程。移动本身不 bump `revision`、不触发 SwiftUI 重绘。
+- 有效接触：`state == 3/4`、`size 0.05...1.3`；数量 1–4 且在选择集合内才显示，≥5 视为手掌忽略。数量去抖 40ms；静止 300ms 或抬手后隐藏；多设备取 max，不累加。模型保留 `trackpadRawFingerCount`，用户切换"显示哪几指"时立即重算，不需要等下一次触摸。
+- keycaps：键帽行最后一格，同主题、不参与按压/重复计数。grouped：独立 `TouchBubble`，同一手势只建一个、原地换图标、占 4 个槽位之一（有触摸时按键气泡最多 3 个）。stage：底栏右侧固定槽位，Stage 已隐藏时不被触摸唤醒，也不重置 Stage 计时。
+- 失败关闭：`dlopen` / 符号 / 数值校验失败时 `TrackpadTouchMonitor.isSupported == false`，设置禁用，按键主功能不受影响。
+- `TrackpadTouchUpdate.sequence` 用于丢弃 stop/start 之间乱序到达的旧回调；`KeyDisplayModel` 只应用比上次更新的序号。
+- 已知小问题：grouped 触摸气泡把最旧按键气泡挤出后，气泡消失时旧按键气泡若未过期会重新出现；先观察再决定是否永久移除。
+
 ## 4. 布局与面板
 
 - `KeyOverlayLayout` 承载全部几何计算。
@@ -156,6 +167,7 @@
 - keycaps 面板尺寸**固定**为「屏幕可用宽度 − 2×edgeMargin」，内容按 `position` 水平对齐；键数变化不再 `setContentSize`，消除 `update` 内 `_oldPlaceWindow` → 同步 `layoutViewTree` 的整树布局（固定 vs 动态面板 A/B：约低 3 个点）。`NSHostingView.sizingOptions = []`。
 - **观察合并**：`KeyDisplayModel.revision` 每次改变浮层内容 +1；controller 只观察 `revision` + `stageHasFilled` / `stageIsHidden` / `displayStyle`。不要再逐个观察 `displayedKeys` / `groups` / `pressedKeyCodes`（一次按键 2–3 次回调 + 主队列跳转）。新增会改显示状态的异步路径（过期、清空等）必须 `revision &+= 1`。
 - `KeyLabel.stageWidth` 有 256 项字符宽度缓存（stage 追加/裁剪高频测量）。
+- **触摸板回调不要直接触发 UI**：`TrackpadTouchFilter` 在 120Hz 回调里完成后台过滤，只有数量/显隐变化才 `DispatchQueue.main.async`；禁止每帧写 `@Observable` / bump `revision` / 调 SwiftUI。
 - 性能回归用 `scripts/benchmark/benchmark.sh`（合成按键 + `ps cputime`），见 `scripts/benchmark/README.md`。需要终端「辅助功能」和 App「输入监控」；结果受后台负载影响 ±1–2 点，小差异要在同一会话交替 A/B。grouped 用 leading 对齐（左下/右下）比居中约低 1 个点，且变宽时左边缘固定、观感更稳。
 - **浮层三种模式统一不使用外投影（阴影）**：keycaps 曾只在关闭按压效果时挂 shadow，实测 roll 8（8 键同时按住、60ms 轮换）press-off 场景 19.3% → 14.3%，收益约 5 个百分点；`KeycapShadowModifier` / `KeycapTheme.shadowColor` / stage 修饰键 `.shadow` 均已删除。若要恢复，做成独立开关、默认关。
 - **不要用 `Text(AttributedString)` 来关闭 ligature**：实测反而更慢（AttributedString 渲染路径开销更大）。
@@ -184,6 +196,9 @@
 | `KeyLabel.swift` | `KeyOverlayFont` + keyCode → 字符映射 |
 | `KeyOverlayController.swift` | `KeyOverlayPresentation` + NSPanel 管理 + `KeyOverlayView` |
 | `KeycapsOverlayView.swift` / `GroupedOverlayView.swift` / `StageOverlayView.swift` | 三种模式视图 |
+| `TrackpadTouchSupport.h/.c` | 私有 MultitouchSupport 的 C 隔离层（dlopen、Finger 结构、设备启停） |
+| `TrackpadTouchMonitor.swift` | 触摸监视生命周期、120Hz 后台过滤、主线程发布、唤醒重启 |
+| `TrackpadFingerIcon.swift` | 1–4 指矢量图标视图（template tint） |
 | `StatusBarController.swift` | 菜单栏图标与菜单 |
 
 项目使用 `project.pbxproj`（**Xcode 27 项目格式，`objectVersion = 110`**），源目录采用 `PBXFileSystemSynchronizedRootGroup`（`path = kkvis`）同步，新增 `.swift` 无需修改项目文件。

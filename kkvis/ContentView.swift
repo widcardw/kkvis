@@ -29,6 +29,8 @@ struct ContentView: View {
     @AppStorage("overlay.keycapPressEffect") private var keycapPressEffect = true
     @AppStorage("overlay.keycapTheme") private var keycapThemeRawValue = KeycapTheme.dark.rawValue
     @AppStorage("overlay.screenTarget") private var screenTargetRawValue = OverlayScreenTarget.followMouse.storageValue
+    @AppStorage("overlay.trackpadIndicatorEnabled") private var trackpadIndicatorEnabled = false
+    @AppStorage("overlay.trackpadFingerMask") private var trackpadFingerMask = KeyOverlayConfiguration.defaultTrackpadFingerMask
     @AppStorage("app.interfaceLanguage") private var interfaceLanguageRawValue = InterfaceLanguage.system.rawValue
 #endif
 
@@ -62,7 +64,9 @@ struct ContentView: View {
             collapseRepeatedKeys: collapseRepeatedKeys,
             keycapPressEffect: keycapPressEffect,
             keycapTheme: KeycapTheme(rawValue: keycapThemeRawValue) ?? .dark,
-            screenTarget: OverlayScreenTarget(storageValue: screenTargetRawValue)
+            screenTarget: OverlayScreenTarget(storageValue: screenTargetRawValue),
+            trackpadIndicatorEnabled: trackpadIndicatorEnabled,
+            trackpadVisibleFingerCounts: KeyOverlayConfiguration.trackpadFingerCounts(from: trackpadFingerMask)
         )
     }
 
@@ -148,6 +152,7 @@ struct ContentView: View {
                 header
                 statusSection
                 displayStyleSection
+                trackpadSettingsSection
                 if displayStyleRawValue == KeyDisplayStyle.grouped.rawValue {
                     groupedSettingsSection
                 }
@@ -195,6 +200,8 @@ struct ContentView: View {
             pressedKeyCodes: model.pressedKeyCodes,
             stageHasFilled: model.stageHasFilled,
             stageIsHidden: model.stageIsHidden,
+            trackpadTouchCount: model.trackpadTouchCount,
+            touchBubble: model.touchBubble,
             configuration: overlayConfiguration
         )
     }
@@ -214,6 +221,8 @@ struct ContentView: View {
             size: overlayConfiguration.fontSize,
             fallbackFontFamily: overlayConfiguration.fallbackFontFamily
         )
+        model.setTrackpadVisibleFingerCounts(overlayConfiguration.trackpadVisibleFingerCounts)
+        model.setTrackpadIndicatorEnabled(overlayConfiguration.trackpadIndicatorEnabled)
         model.setDisplayStyle(overlayConfiguration.displayStyle)
     }
 
@@ -393,6 +402,95 @@ struct ContentView: View {
             .padding(16)
             .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
         }
+    }
+
+    var trackpadSettingsSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            sectionHeading("触摸板", subtitle: "在浮层中显示触摸板上的 1–4 指动作（实验性功能）")
+
+            VStack(alignment: .leading, spacing: 10) {
+                Toggle("显示触摸板手指", isOn: $trackpadIndicatorEnabled)
+                    .toggleStyle(.switch)
+                    .font(.subheadline)
+                    .disabled(!TrackpadTouchMonitor.isSupported)
+
+                Text("手指在触摸板上移动时显示所选的手指数；静止约 0.3 秒后隐藏。需要输入监控权限。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                if !TrackpadTouchMonitor.isSupported {
+                    Label("当前系统不支持触摸板监测", systemImage: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("显示手势")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    HStack(spacing: 10) {
+                        ForEach(1...4, id: \.self) { count in
+                            trackpadFingerButton(count)
+                        }
+                    }
+
+                    if trackpadIndicatorEnabled && trackpadFingerMask == 0 {
+                        Text("未选择任何手势，触摸指示不会显示")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    } else if !trackpadIndicatorEnabled {
+                        Text("开启后可选择要显示的手指数量")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.top, 2)
+                .disabled(!trackpadIndicatorEnabled || !TrackpadTouchMonitor.isSupported)
+                .opacity(trackpadIndicatorEnabled ? 1 : 0.55)
+            }
+            .padding(16)
+            .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
+        }
+    }
+
+    private func trackpadFingerButton(_ count: Int) -> some View {
+        let bit = 1 << (count - 1)
+        let selected = trackpadFingerMask & bit != 0
+
+        return Button {
+            if trackpadFingerMask & bit != 0 {
+                trackpadFingerMask &= ~bit
+            } else {
+                trackpadFingerMask |= bit
+            }
+        } label: {
+            VStack(spacing: 5) {
+                TrackpadFingerIcon(
+                    count: count,
+                    size: 24,
+                    color: selected ? Color.white : Color.secondary
+                )
+                Text("\(count) 指")
+                    .font(.caption2)
+                    .foregroundStyle(selected ? Color.white : Color.secondary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .background(
+                selected ? Color.accentColor.opacity(0.28) : Color.white.opacity(0.045),
+                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(
+                        selected ? Color.accentColor.opacity(0.85) : Color.white.opacity(0.08),
+                        lineWidth: 1
+                    )
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("\(count) 指"))
     }
 
     var groupedSettingsSection: some View {
@@ -849,6 +947,8 @@ private struct SettingsLifecycleModifier: ViewModifier {
             pressedKeyCodes: view.model.pressedKeyCodes,
             stageHasFilled: view.model.stageHasFilled,
             stageIsHidden: view.model.stageIsHidden,
+            trackpadTouchCount: view.model.trackpadTouchCount,
+            touchBubble: view.model.touchBubble,
             configuration: view.overlayConfiguration
         )
     }
