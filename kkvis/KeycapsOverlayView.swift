@@ -107,7 +107,7 @@ struct KeycapsOverlayView: View {
             TrackpadFingerIcon(
                 count: trackpadTouchCount,
                 size: keySize * 0.56,
-                color: theme.textColor
+                tint: .keycapTheme(configuration.keycapTheme)
             )
             .offset(y: -depth / 2)
             .frame(width: keySize, height: keySize, alignment: .center)

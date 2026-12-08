@@ -72,11 +72,12 @@ struct StageOverlayView: View {
                     if trackpadTouchCount > 0 {
                         TrackpadFingerIcon(
                             count: trackpadTouchCount,
-                            size: 20,
-                            color: .white
+                            size: 24,
+                            tint: .fixed(.white)
                         )
                     } else {
-                        Color.clear.frame(width: 20, height: 20)
+                        // 空槽位与图标同尺寸，出现/消失时修饰键不会左右跳。
+                        Color.clear.frame(width: 24, height: 24)
                     }
                 }
             }

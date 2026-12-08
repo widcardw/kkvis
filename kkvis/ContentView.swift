@@ -469,7 +469,7 @@ struct ContentView: View {
                 TrackpadFingerIcon(
                     count: count,
                     size: 24,
-                    color: selected ? Color.white : Color.secondary
+                    tint: .fixed(selected ? Color.white : Color.secondary)
                 )
                 Text("\(count) 指")
                     .font(.caption2)

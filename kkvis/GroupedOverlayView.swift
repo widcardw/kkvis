@@ -46,7 +46,7 @@ private struct TouchBubbleView: View {
         TrackpadFingerIcon(
             count: bubble.fingerCount,
             size: max(14, configuration.fontSize * 1.2),
-            color: .white
+            tint: .fixed(.white)
         )
         .fixedSize()
         .padding(.horizontal, configuration.keyPadding + 10)

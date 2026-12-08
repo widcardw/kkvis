@@ -80,26 +80,24 @@ int callback(MTDeviceRef device, Finger *fingers, int nFingers, double timestamp
 
 ## 2. 图标选型
 
-### 2.1 最终选用 4 个
+### 2.1 当前使用：填充版（2026-12-09 更换）
 
-![选定的 1–4 指图标](assets/trackpad-touch-icons-selected.png)
+![当前 1–4 指填充图标](assets/trackpad-touch-icons-fill.png)
 
 按 1→2→3→4 排列：
 
-| 手指 | 源文件 | 原始规格 | 处理 |
+| 手指 | 源文件 | 规格 | 说明 |
 |---:|---|---|---|
-| 1 | `icon-assets/hand-finger.svg` | 24×24，stroke 2 | 直接使用（食指伸出，一眼是 1 指） |
-| 2 | `icon-assets/two-fingers.svg` | 48×48，stroke 4 | 直接使用（粗线，2 指轮廓清楚） |
-| 3 | `icon-assets/three.svg` | 48×48，stroke 4 | 直接使用（粗线，3 指轮廓清楚） |
-| 4 | `icon-assets/four-finger-03.svg` | 24×24，stroke 1.5 | 把 stroke 改为 **2**，与 1 指同粗细；保留 4 指轮廓 |
+| 1 | `icon-assets/one-fill-svg.svg` | 512×512 | 黑边 + 白色填充 |
+| 2 | `icon-assets/two-fill-svg.svg` | 512×512 | 黑边 + 白色填充 |
+| 3 | `icon-assets/three-fill-svg.svg` | 512×512 | 黑边 + 白色填充 |
+| 4 | `icon-assets/four-fill-svg.svg` | 512×512 | 黑边 + 白色填充 |
 
-选择理由：
-
-- **3 指和 4 指必须一眼分开。** `three-finger-04` 与 `four-finger-03` 的差别只有小指那一小段，在 40–56px 下几乎分不出；改选 48 风格的 `three` 后，3 指是“三个尖峰”，4 指是“四根并排手指”，轮廓差异最大。
-- 1 指用 `hand-finger`（食指伸出 + 其余三指弯曲），与 2/3/4 的“并排手指”语义区分明显。
-- 2 指用 `two-fingers` 而不是 `victory-finger-02`：V 手势容易被读成“胜利/剪刀手”，不是“两根手指放在触摸板上”。
-- 统一视觉重量：24 画布统一 stroke 2，48 画布保持 stroke 4，二者相对线宽都是 8.3%。
-- 已按 40px、48px、56px 实际尺寸渲染对比；40px（Stage 底栏）仍能分辨 3/4。
+- 当前图标是**黑边 + 白色填充**，必须按 `original` 模式渲染；template 会把两种颜色压成同一个 alpha，变成单色剪影。
+- 浅色键帽上白填充融入键帽、黑边勾勒轮廓；stage/grouped 的深色背景上白填充显形。这正好利用两套背景。
+- 3/4 指轮廓差异仍然是最重要的选型约束；填充版延续了这一点。
+- 设置里 1 指默认关闭，2/3/4 默认开启。
+- 早期线稿版（`hand-finger` / `two-fingers` / `three` / `four-finger-03`）的选型记录保留在 git 历史中。
 
 ### 2.2 删除（不进入 App 资源）
 
@@ -114,13 +112,12 @@ int callback(MTDeviceRef device, Finger *fingers, int nFingers, double timestamp
 ### 2.3 资源管线
 
 - 源 SVG 保留在 `icon-assets/`（4 个），App 只引用编译后的资源。
-- 用 `rsvg-convert -f pdf` 把选中的 SVG 转成**矢量 PDF**，放入 `kkvis/Assets.xcassets/TrackpadFinger1.imageset` … `TrackpadFinger4.imageset`。
-- `Contents.json` 设置：
-  - `"preserves-vector-representation": true`
-  - `"template-rendering-intent": "template"`
-- 已验证 `actool` 编译通过，产物 `Assets.car` 显示 `Preserved Vector Representation = true`、`Template Mode = template`。
-- SwiftUI 侧统一用 `Image("TrackpadFinger\(count)")` + `.renderingMode(.template)` + `.resizable().scaledToFit()`，颜色由 `foregroundStyle` 控制，深/浅键帽主题都能用。
-- 48 画布的两个图标视觉上略满，SwiftUI 里按 count 做 0.92 左右的 `scaleEffect`（1/4 指 1.0，2/3 指 0.92），实施时再按 40/56px 微调。
+- 用 `scripts/trackpad-icons/convert.sh`（manifest：`scripts/trackpad-icons/icons.conf`）把选中的 SVG 转成**矢量 PDF**，放入 `kkvis/Assets.xcassets/TrackpadFinger1.imageset` … `TrackpadFinger4.imageset`。脚本会校验 4 个输入、生成 Contents.json。
+- 默认 `--mode auto`：任意 SVG 检测到多个显式颜色 → `original`，否则 `template`。当前黑边+白填充是 `original`。
+- `original` 的 Contents.json 设置 `"template-rendering-intent": "original"`；PDF 保留颜色。转换成功后脚本同步 `kkvis/TrackpadIconArtworkMode.swift` 的 `preservesColors = true`，App 用 `.renderingMode(.original)`，忽略 tint。
+- `template` 的 Contents.json 设置 `"template-rendering-intent": "template"`；SVG 的 `currentColor` 替换为白色，App 用 `.renderingMode(.template)` + `TrackpadFingerIconTint`：`.keycapTheme(theme)` 跟随键帽主题，`.fixed(color)` 为深浅主题单色。
+- 已验证 `actool` 编译通过；original 资源的 `Assets.car` 没有 Template Mode，黑/白图标为 Gray 编码但保留黑边和白填充，彩色 SVG 会得到 RGB/ARGB。
+- 当前 512×512 画布；`TrackpadFingerIcon` 对 2/3 指保留 0.92 左右的光学缩放，换画布后按 40/56px 微调。
 
 ---
 
@@ -173,7 +170,7 @@ int callback(MTDeviceRef device, Finger *fingers, int nFingers, double timestamp
 
 ### 3.4 stage 模式
 
-- 放在底部修饰键栏的**右侧固定槽位**（约 24×24），不挤动居中的 ⌃⌘⇧⌥。
+- 放在底部修饰键栏的**右侧固定槽位**（24×24），不挤动居中的 ⌃⌘⇧⌥。
 - 只有触摸时显示图标，数量变化直接换图；不做动画。
 - 不重置 Stage 的 `stageDuration`（清空字符）和 `stageIdleHideDuration`（空闲隐藏）计时——触摸不是按键。
 - **Stage 已隐藏时不唤醒**：面板保持隐藏；等下一次按键把它唤醒后，如果那时仍在触摸，才显示图标。
@@ -446,6 +443,14 @@ private(set) var touchBubble: TouchBubble?  // 仅 grouped 使用
 - 设置里的手势选择（1 指默认关闭，2/3/4 默认开启）
 
   ![](assets/trackpad-finger-selection.png)
+
+- 2026-12-09 填充版图标实机：keycaps 浅色键帽（白填充融入、黑边勾轮廓）
+
+  ![](assets/trackpad-keycaps-3-fill.png)
+
+- 2026-12-09 填充版图标实机：stage 深色底（白填充显形）
+
+  ![](assets/trackpad-stage-3-fill.png)
 
 ## 11. 已确认的决定
 

@@ -84,6 +84,7 @@
 - keycaps：键帽行最后一格，同主题、不参与按压/重复计数。grouped：独立 `TouchBubble`，同一手势只建一个、原地换图标、占 4 个槽位之一（有触摸时按键气泡最多 3 个）。stage：底栏右侧固定槽位，Stage 已隐藏时不被触摸唤醒，也不重置 Stage 计时。
 - 失败关闭：`dlopen` / 符号 / 数值校验失败时 `TrackpadTouchMonitor.isSupported == false`，设置禁用，按键主功能不受影响。
 - `TrackpadTouchUpdate.sequence` 用于丢弃 stop/start 之间乱序到达的旧回调；`KeyDisplayModel` 只应用比上次更新的序号。
+- 图标源在 `icon-assets/`，通过 `scripts/trackpad-icons/convert.sh`（manifest `icons.conf`）转成 PDF。默认 `auto`：多色 SVG → `original`（保留 PDF 自带颜色，同步 `TrackpadIconArtworkMode.preservesColors = true`，App 用 `.renderingMode(.original)` 并忽略 tint）；单色 → `template`，用 `TrackpadFingerIconTint` 上色（`.keycapTheme` / `.fixed`）。
 - 已知小问题：grouped 触摸气泡把最旧按键气泡挤出后，气泡消失时旧按键气泡若未过期会重新出现；先观察再决定是否永久移除。
 
 ## 4. 布局与面板
@@ -198,7 +199,8 @@
 | `KeycapsOverlayView.swift` / `GroupedOverlayView.swift` / `StageOverlayView.swift` | 三种模式视图 |
 | `TrackpadTouchSupport.h/.c` | 私有 MultitouchSupport 的 C 隔离层（dlopen、Finger 结构、设备启停） |
 | `TrackpadTouchMonitor.swift` | 触摸监视生命周期、120Hz 后台过滤、主线程发布、唤醒重启 |
-| `TrackpadFingerIcon.swift` | 1–4 指矢量图标视图（template tint） |
+| `TrackpadFingerIcon.swift` | 1–4 指矢量图标视图（template tint / original） |
+| `TrackpadIconArtworkMode.swift` | convert.sh 生成的资源模式（preservesColors） |
 | `StatusBarController.swift` | 菜单栏图标与菜单 |
 
 项目使用 `project.pbxproj`（**Xcode 27 项目格式，`objectVersion = 110`**），源目录采用 `PBXFileSystemSynchronizedRootGroup`（`path = kkvis`）同步，新增 `.swift` 无需修改项目文件。
