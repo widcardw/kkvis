@@ -5,6 +5,7 @@ struct KeycapsOverlayView: View {
     let keys: [DisplayedKey]
     let pressedKeyCodes: [UInt16]
     let trackpadTouchCount: Int
+    let mouseClickState: MouseClickState?
     let configuration: KeyOverlayConfiguration
 
     var body: some View {
@@ -24,9 +25,16 @@ struct KeycapsOverlayView: View {
                             )
                     )
             }
+            if let mouseClickState {
+                mouseKeycap(state: mouseClickState, keySize: keySize)
+                    .padding(.leading, keys.isEmpty ? 0 : configuration.keycapSpacing)
+            }
             if trackpadTouchCount > 0 {
                 trackpadKeycap(keySize: keySize)
-                    .padding(.leading, keys.isEmpty ? 0 : configuration.keycapSpacing)
+                    .padding(
+                        .leading,
+                        keys.isEmpty && mouseClickState == nil ? 0 : configuration.keycapSpacing
+                    )
             }
         }
     }
@@ -91,6 +99,31 @@ struct KeycapsOverlayView: View {
 
     /// 触摸板手指：和键帽同尺寸/同主题，但只是状态指示，不参与按压与重复计数。
     private func trackpadKeycap(keySize: CGFloat) -> some View {
+        indicatorKeycap(keySize: keySize) {
+            TrackpadFingerIcon(
+                count: trackpadTouchCount,
+                size: keySize * 0.56,
+                tint: .keycapTheme(configuration.keycapTheme)
+            )
+        }
+    }
+
+    /// 鼠标点击：形式与触摸板指示格一致，始终排在触摸格左侧。
+    private func mouseKeycap(state: MouseClickState, keySize: CGFloat) -> some View {
+        indicatorKeycap(keySize: keySize) {
+            MouseClickIcon(
+                state: state,
+                size: keySize * 0.56,
+                tint: .keycapTheme(configuration.keycapTheme)
+            )
+        }
+    }
+
+    /// 状态指示键帽（触摸/鼠标）：静止外观，不做按压动画与重复计数。
+    private func indicatorKeycap<Icon: View>(
+        keySize: CGFloat,
+        @ViewBuilder icon: () -> Icon
+    ) -> some View {
         let pressDepth = configuration.keycapPressEffect ? min(3, keySize * 0.09) : 0
         let depth = pressDepth
         let corner = keySize * 0.25
@@ -104,13 +137,9 @@ struct KeycapsOverlayView: View {
                 .fill(theme.bodyFill)
                 .frame(height: max(0, keySize - depth))
 
-            TrackpadFingerIcon(
-                count: trackpadTouchCount,
-                size: keySize * 0.56,
-                tint: .keycapTheme(configuration.keycapTheme)
-            )
-            .offset(y: -depth / 2)
-            .frame(width: keySize, height: keySize, alignment: .center)
+            icon()
+                .offset(y: -depth / 2)
+                .frame(width: keySize, height: keySize, alignment: .center)
         }
         .frame(width: keySize, height: keySize)
         .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))

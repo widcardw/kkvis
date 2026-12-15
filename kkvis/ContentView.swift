@@ -31,6 +31,7 @@ struct ContentView: View {
     @AppStorage("overlay.screenTarget") private var screenTargetRawValue = OverlayScreenTarget.followMouse.storageValue
     @AppStorage("overlay.trackpadIndicatorEnabled") private var trackpadIndicatorEnabled = false
     @AppStorage("overlay.trackpadFingerMask") private var trackpadFingerMask = KeyOverlayConfiguration.defaultTrackpadFingerMask
+    @AppStorage("overlay.mouseClickIndicatorEnabled") private var mouseClickIndicatorEnabled = false
     @AppStorage("app.interfaceLanguage") private var interfaceLanguageRawValue = InterfaceLanguage.system.rawValue
 #endif
 
@@ -66,7 +67,8 @@ struct ContentView: View {
             keycapTheme: KeycapTheme(rawValue: keycapThemeRawValue) ?? .dark,
             screenTarget: OverlayScreenTarget(storageValue: screenTargetRawValue),
             trackpadIndicatorEnabled: trackpadIndicatorEnabled,
-            trackpadVisibleFingerCounts: KeyOverlayConfiguration.trackpadFingerCounts(from: trackpadFingerMask)
+            trackpadVisibleFingerCounts: KeyOverlayConfiguration.trackpadFingerCounts(from: trackpadFingerMask),
+            mouseClickIndicatorEnabled: mouseClickIndicatorEnabled
         )
     }
 
@@ -153,6 +155,7 @@ struct ContentView: View {
                 statusSection
                 displayStyleSection
                 trackpadSettingsSection
+                mouseSettingsSection
                 if displayStyleRawValue == KeyDisplayStyle.grouped.rawValue {
                     groupedSettingsSection
                 }
@@ -202,6 +205,8 @@ struct ContentView: View {
             stageIsHidden: model.stageIsHidden,
             trackpadTouchCount: model.trackpadTouchCount,
             touchBubble: model.touchBubble,
+            mouseClickState: model.mouseClickState,
+            mouseBubble: model.mouseBubble,
             configuration: overlayConfiguration
         )
     }
@@ -223,6 +228,7 @@ struct ContentView: View {
         )
         model.setTrackpadVisibleFingerCounts(overlayConfiguration.trackpadVisibleFingerCounts)
         model.setTrackpadIndicatorEnabled(overlayConfiguration.trackpadIndicatorEnabled)
+        model.setMouseIndicatorEnabled(overlayConfiguration.mouseClickIndicatorEnabled)
         model.setDisplayStyle(overlayConfiguration.displayStyle)
     }
 
@@ -491,6 +497,52 @@ struct ContentView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text("\(count) 指"))
+    }
+
+    var mouseSettingsSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            sectionHeading("鼠标", subtitle: "在浮层中显示鼠标左键、右键及左右键同时按下")
+
+            VStack(alignment: .leading, spacing: 10) {
+                Toggle("显示鼠标点击", isOn: $mouseClickIndicatorEnabled)
+                    .toggleStyle(.switch)
+                    .font(.subheadline)
+
+                Text("按下鼠标左键、右键或同时按下时显示对应图标；松开约 0.3 秒后隐藏。需要输入监控权限。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                HStack(spacing: 10) {
+                    mousePreview(state: .left, title: "左键")
+                    mousePreview(state: .right, title: "右键")
+                    mousePreview(state: .both, title: "左右键")
+                }
+                .padding(.top, 2)
+                .opacity(mouseClickIndicatorEnabled ? 1 : 0.55)
+            }
+            .padding(16)
+            .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
+        }
+    }
+
+    private func mousePreview(state: MouseClickState, title: LocalizedStringKey) -> some View {
+        VStack(spacing: 5) {
+            MouseClickIcon(state: state, size: 24, tint: .fixed(.white))
+            Text(title)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
+        .background(
+            Color.white.opacity(0.045),
+            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     var groupedSettingsSection: some View {
@@ -949,6 +1001,8 @@ private struct SettingsLifecycleModifier: ViewModifier {
             stageIsHidden: view.model.stageIsHidden,
             trackpadTouchCount: view.model.trackpadTouchCount,
             touchBubble: view.model.touchBubble,
+            mouseClickState: view.model.mouseClickState,
+            mouseBubble: view.model.mouseBubble,
             configuration: view.overlayConfiguration
         )
     }

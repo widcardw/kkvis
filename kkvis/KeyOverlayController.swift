@@ -12,6 +12,8 @@ private final class KeyOverlayPresentation {
     var groups: [KeyGroup] = []
     var trackpadTouchCount = 0
     var touchBubble: TouchBubble?
+    var mouseClickState: MouseClickState?
+    var mouseBubble: MouseClickBubble?
     /// 面板尺寸由 controller 在 update 里算好；`KeyOverlayView.body` 只读它，
     /// 不再重复调用 `KeyOverlayLayout.size(for:)`。
     var panelSize: NSSize = .zero
@@ -37,7 +39,8 @@ private final class KeyOverlayPresentation {
         keycapTheme: .dark,
         screenTarget: .followMouse,
         trackpadIndicatorEnabled: false,
-        trackpadVisibleFingerCounts: [2, 3, 4]
+        trackpadVisibleFingerCounts: [2, 3, 4],
+        mouseClickIndicatorEnabled: false
     )
 
     var visibleKeys: [DisplayedKey] {
@@ -54,8 +57,8 @@ private final class KeyOverlayPresentation {
 
     var visibleGroups: [KeyGroup] {
         // 只显示最近的若干个气泡（最新在末尾），与面板固定槽位数一致。
-        // 触摸气泡占用一个槽位，因此有触摸气泡时按键气泡最多显示 3 个。
-        let reserved = touchBubble == nil ? 0 : 1
+        // 触摸/鼠标气泡各占一个槽位。
+        let reserved = (touchBubble == nil ? 0 : 1) + (mouseBubble == nil ? 0 : 1)
         let limit = max(1, KeyOverlayLayout.groupedMaxVisibleBubbles - reserved)
         if groups.count > limit {
             return Array(groups.suffix(limit))
@@ -145,6 +148,9 @@ final class KeyOverlayController {
         if configuration.trackpadVisibleFingerCounts != model.trackpadVisibleFingerCounts {
             model.setTrackpadVisibleFingerCounts(configuration.trackpadVisibleFingerCounts)
         }
+        if configuration.mouseClickIndicatorEnabled != model.mouseIndicatorEnabled {
+            model.setMouseIndicatorEnabled(configuration.mouseClickIndicatorEnabled)
+        }
         scheduleUpdate(
             keys: model.displayedKeys,
             groups: model.groups,
@@ -153,6 +159,8 @@ final class KeyOverlayController {
             stageIsHidden: model.stageIsHidden,
             trackpadTouchCount: model.trackpadTouchCount,
             touchBubble: model.touchBubble,
+            mouseClickState: model.mouseClickState,
+            mouseBubble: model.mouseBubble,
             configuration: configuration,
             force: true
         )
@@ -189,6 +197,8 @@ final class KeyOverlayController {
                     stageIsHidden: model.stageIsHidden,
                     trackpadTouchCount: model.trackpadTouchCount,
                     touchBubble: model.touchBubble,
+                    mouseClickState: model.mouseClickState,
+                    mouseBubble: model.mouseBubble,
                     configuration: configuration,
                     // 仅模式切换需要立刻生效；普通按键走 33ms 固定窗口节流合并，
                     // 否则高频输入时每个键都会触发一次完整重绘。
@@ -207,6 +217,8 @@ final class KeyOverlayController {
         var stageIsHidden: Bool
         var trackpadTouchCount: Int
         var touchBubble: TouchBubble?
+        var mouseClickState: MouseClickState?
+        var mouseBubble: MouseClickBubble?
         var configuration: KeyOverlayConfiguration
     }
 
@@ -218,6 +230,8 @@ final class KeyOverlayController {
         stageIsHidden: Bool,
         trackpadTouchCount: Int,
         touchBubble: TouchBubble?,
+        mouseClickState: MouseClickState?,
+        mouseBubble: MouseClickBubble?,
         configuration: KeyOverlayConfiguration,
         force: Bool = false
     ) {
@@ -229,6 +243,8 @@ final class KeyOverlayController {
             stageIsHidden: stageIsHidden,
             trackpadTouchCount: trackpadTouchCount,
             touchBubble: touchBubble,
+            mouseClickState: mouseClickState,
+            mouseBubble: mouseBubble,
             configuration: configuration
         )
 
@@ -266,6 +282,8 @@ final class KeyOverlayController {
             stageIsHidden: snapshot.stageIsHidden,
             trackpadTouchCount: snapshot.trackpadTouchCount,
             touchBubble: snapshot.touchBubble,
+            mouseClickState: snapshot.mouseClickState,
+            mouseBubble: snapshot.mouseBubble,
             configuration: snapshot.configuration
         )
     }
@@ -278,6 +296,8 @@ final class KeyOverlayController {
         stageIsHidden: Bool,
         trackpadTouchCount: Int,
         touchBubble: TouchBubble?,
+        mouseClickState: MouseClickState?,
+        mouseBubble: MouseClickBubble?,
         configuration: KeyOverlayConfiguration
     ) {
         // 只在值真的变化时赋值：presentation 是 @Observable，
@@ -303,6 +323,12 @@ final class KeyOverlayController {
         if presentation.touchBubble != touchBubble {
             presentation.touchBubble = touchBubble
         }
+        if presentation.mouseClickState != mouseClickState {
+            presentation.mouseClickState = mouseClickState
+        }
+        if presentation.mouseBubble != mouseBubble {
+            presentation.mouseBubble = mouseBubble
+        }
         let visibleKeys = presentation.visibleKeys
         let visibleGroups = presentation.visibleGroups
 
@@ -313,11 +339,15 @@ final class KeyOverlayController {
 
         let hasContent: Bool
         if configuration.displayStyle == .grouped {
-            hasContent = !visibleGroups.isEmpty || presentation.touchBubble != nil
+            hasContent = !visibleGroups.isEmpty
+                || presentation.touchBubble != nil
+                || presentation.mouseBubble != nil
         } else if configuration.displayStyle == .stage {
             hasContent = true
         } else {
-            hasContent = !visibleKeys.isEmpty || presentation.trackpadTouchCount > 0
+            hasContent = !visibleKeys.isEmpty
+                || presentation.trackpadTouchCount > 0
+                || presentation.mouseClickState != nil
         }
         guard hasContent else {
             panel?.orderOut(nil)
@@ -483,6 +513,7 @@ private struct KeyOverlayView: View {
                     pressedKeyCodes: presentation.pressedKeyCodes,
                     stageHasFilled: presentation.stageHasFilled,
                     trackpadTouchCount: presentation.trackpadTouchCount,
+                    mouseClickState: presentation.mouseClickState,
                     configuration: configuration
                 )
                 .frame(
@@ -498,6 +529,7 @@ private struct KeyOverlayView: View {
                 GroupedOverlayView(
                     groups: presentation.visibleGroups,
                     touchBubble: presentation.touchBubble,
+                    mouseBubble: presentation.mouseBubble,
                     configuration: configuration
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
@@ -509,6 +541,7 @@ private struct KeyOverlayView: View {
                     keys: visibleKeys,
                     pressedKeyCodes: presentation.pressedKeyCodes,
                     trackpadTouchCount: presentation.trackpadTouchCount,
+                    mouseClickState: presentation.mouseClickState,
                     configuration: configuration
                 )
                 .padding(.horizontal, 10)

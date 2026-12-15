@@ -59,6 +59,26 @@ struct TouchBubble: Identifiable, Equatable {
     }
 }
 
+/// 鼠标点击的显示状态；`nil` 表示当前不显示（松开后短延迟隐藏）。
+enum MouseClickState: Equatable {
+    case left
+    case right
+    case both
+}
+
+/// grouped 模式下的一次鼠标点击气泡。状态原地变化，不拆成多个气泡。
+struct MouseClickBubble: Identifiable, Equatable {
+    let id: UUID
+    var state: MouseClickState
+    let createdAt: TimeInterval
+
+    init(id: UUID = UUID(), state: MouseClickState, createdAt: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        self.id = id
+        self.state = state
+        self.createdAt = createdAt
+    }
+}
+
 @MainActor
 @Observable
 final class KeyDisplayModel {
@@ -82,6 +102,12 @@ final class KeyDisplayModel {
     private(set) var trackpadIndicatorEnabled = false
     /// 需要显示的触摸手指数；默认 2/3/4，单指默认关闭。
     private(set) var trackpadVisibleFingerCounts: Set<Int> = [2, 3, 4]
+    /// 当前鼠标点击显示状态；nil = 隐藏。与按键/触摸状态完全独立。
+    private(set) var mouseClickState: MouseClickState?
+    /// grouped 模式下当前鼠标点击气泡；其它模式为 nil。
+    private(set) var mouseBubble: MouseClickBubble?
+    /// 是否显示鼠标点击（默认关闭）。
+    private(set) var mouseIndicatorEnabled = false
 
     @ObservationIgnored private var eventTap: CFMachPort?
     @ObservationIgnored private var runLoopSource: CFRunLoopSource?
@@ -116,6 +142,12 @@ final class KeyDisplayModel {
     /// 最近一次过滤器发布的原始手指数（即使当前选择不显示也保留），
     /// 用户修改"显示哪几指"时用它立即刷新。
     @ObservationIgnored private var trackpadRawFingerCount = 0
+    /// 左右键的物理按下状态（始终跟踪，不依赖显示开关）。
+    @ObservationIgnored private var mouseLeftButtonDown = false
+    @ObservationIgnored private var mouseRightButtonDown = false
+    /// 松开后保留显示一小段时间，让轻点也能看清。
+    @ObservationIgnored private var mouseHideWorkItem: DispatchWorkItem?
+    @ObservationIgnored private var mouseBubbleExpirationWorkItem: DispatchWorkItem?
     @ObservationIgnored private var releaseDuration = 0.5
     @ObservationIgnored private var groupDuration = 1.5
     @ObservationIgnored private var groupWidthRatioPercent = 40.0
@@ -136,6 +168,8 @@ final class KeyDisplayModel {
 
     private static let keycapsWatchdogInterval: TimeInterval = 1.0
     private static let tapHealthInterval: TimeInterval = 0.25
+    /// 鼠标松开后图标保留的时长，与触摸板"静止约 0.3 秒后隐藏"保持一致。
+    private static let mouseClickLingerDuration: TimeInterval = 0.3
     private static let modifierKeyCodes: Set<UInt16> = [54, 55, 56, 57, 58, 59, 60, 61, 62, 63]
     private static let stageTextModifierKeyCodes: Set<UInt16> = [54, 55, 56, 58, 59, 60, 61, 62]
     private static let groupedTextModifierKeyCodes: Set<UInt16> = [54, 55, 56, 58, 59, 60, 61, 62]
@@ -180,6 +214,10 @@ final class KeyDisplayModel {
         let eventMask = (1 << CGEventType.keyDown.rawValue)
             | (1 << CGEventType.keyUp.rawValue)
             | (1 << CGEventType.flagsChanged.rawValue)
+            | (1 << CGEventType.leftMouseDown.rawValue)
+            | (1 << CGEventType.leftMouseUp.rawValue)
+            | (1 << CGEventType.rightMouseDown.rawValue)
+            | (1 << CGEventType.rightMouseUp.rawValue)
         guard let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
@@ -229,6 +267,7 @@ final class KeyDisplayModel {
         isMonitoring = false
         trackpadMonitor.stop()
         clearTrackpadState()
+        clearMouseClickState(resetButtons: true)
         removeEventTap()
         keycapsWatchdogWorkItem?.cancel()
         keycapsWatchdogWorkItem = nil
@@ -396,6 +435,12 @@ final class KeyDisplayModel {
         if style == .grouped, trackpadTouchCount > 0 {
             touchBubble = TouchBubble(fingerCount: trackpadTouchCount)
         }
+        mouseBubbleExpirationWorkItem?.cancel()
+        mouseBubbleExpirationWorkItem = nil
+        mouseBubble = nil
+        if style == .grouped, let state = mouseClickState {
+            mouseBubble = MouseClickBubble(state: state)
+        }
         // 切模式时也清 pressed：屏幕已经清空，保留幽灵 pressed 只会挡住后续 keyDown、
         // 让 pressedKeyCodes.isEmpty 永远为 false。下一次真实 keyDown 会重建状态。
         pressedKeyCodes.removeAll()
@@ -508,6 +553,141 @@ final class KeyDisplayModel {
         trackpadTouchCount = 0
         trackpadRawFingerCount = 0
         touchBubble = nil
+        if changed {
+            revision &+= 1
+        }
+    }
+
+    // MARK: - 鼠标点击
+
+    func setMouseIndicatorEnabled(_ enabled: Bool) {
+        guard mouseIndicatorEnabled != enabled else { return }
+        mouseIndicatorEnabled = enabled
+        if !enabled {
+            // 关闭时清掉显示状态；物理按键状态继续跟踪，重新开启时能立即反映当前按下。
+            clearMouseClickState(resetButtons: false)
+            return
+        }
+        guard let state = rawMouseClickState else { return }
+        mouseHideWorkItem?.cancel()
+        mouseHideWorkItem = nil
+        applyMouseClickState(state)
+    }
+
+    /// event tap 的鼠标按键回调。按下/松开都直接来自 tap，语义等同于按键的 keyDown/keyUp。
+    fileprivate func handleMouseButton(isLeft: Bool, isDown: Bool) {
+        if isLeft {
+            guard mouseLeftButtonDown != isDown else { return }
+            mouseLeftButtonDown = isDown
+        } else {
+            guard mouseRightButtonDown != isDown else { return }
+            mouseRightButtonDown = isDown
+        }
+
+        guard isMonitoring, mouseIndicatorEnabled else { return }
+        guard let state = rawMouseClickState else {
+            // 全部松开：图标再保留一小段时间，避免轻点一闪而过。
+            if mouseClickState != nil {
+                scheduleMouseClickHide()
+            }
+            return
+        }
+        mouseHideWorkItem?.cancel()
+        mouseHideWorkItem = nil
+        applyMouseClickState(state)
+    }
+
+    private var rawMouseClickState: MouseClickState? {
+        Self.mouseClickState(leftDown: mouseLeftButtonDown, rightDown: mouseRightButtonDown)
+    }
+
+    private static func mouseClickState(leftDown: Bool, rightDown: Bool) -> MouseClickState? {
+        switch (leftDown, rightDown) {
+        case (true, true): return .both
+        case (true, false): return .left
+        case (false, true): return .right
+        case (false, false): return nil
+        }
+    }
+
+    private func applyMouseClickState(_ state: MouseClickState?) {
+        var changed = false
+
+        if displayStyle == .grouped {
+            if let state {
+                mouseBubbleExpirationWorkItem?.cancel()
+                mouseBubbleExpirationWorkItem = nil
+                if var bubble = mouseBubble {
+                    if bubble.state != state {
+                        bubble.state = state
+                        mouseBubble = bubble
+                        changed = true
+                    }
+                } else {
+                    mouseBubble = MouseClickBubble(state: state)
+                    changed = true
+                }
+            } else if mouseBubble != nil {
+                scheduleMouseBubbleExpiration()
+            }
+        }
+
+        if mouseClickState != state {
+            mouseClickState = state
+            changed = true
+        }
+        if changed {
+            revision &+= 1
+        }
+    }
+
+    private func scheduleMouseClickHide() {
+        mouseHideWorkItem?.cancel()
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.mouseHideWorkItem = nil
+            guard self.mouseIndicatorEnabled, self.rawMouseClickState == nil else { return }
+            self.applyMouseClickState(nil)
+        }
+        mouseHideWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.mouseClickLingerDuration, execute: workItem)
+    }
+
+    private func scheduleMouseBubbleExpiration() {
+        mouseBubbleExpirationWorkItem?.cancel()
+        guard groupDuration > 0 else {
+            if mouseBubble != nil {
+                mouseBubble = nil
+                revision &+= 1
+            }
+            return
+        }
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.mouseBubbleExpirationWorkItem = nil
+            guard self.displayStyle == .grouped, self.mouseClickState == nil else { return }
+            guard self.mouseBubble != nil else { return }
+            self.mouseBubble = nil
+            self.revision &+= 1
+        }
+        mouseBubbleExpirationWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + groupDuration, execute: workItem)
+    }
+
+    /// 清掉鼠标点击的显示状态与计时器。`resetButtons` 用于停止监听 / event tap 断档时
+    /// 把物理按键状态一并作废，避免漏掉 mouseUp 后一直显示为按下。
+    private func clearMouseClickState(resetButtons: Bool) {
+        mouseHideWorkItem?.cancel()
+        mouseHideWorkItem = nil
+        mouseBubbleExpirationWorkItem?.cancel()
+        mouseBubbleExpirationWorkItem = nil
+        if resetButtons {
+            mouseLeftButtonDown = false
+            mouseRightButtonDown = false
+        }
+        let changed = mouseClickState != nil || mouseBubble != nil
+        mouseClickState = nil
+        mouseBubble = nil
         if changed {
             revision &+= 1
         }
@@ -806,6 +986,20 @@ final class KeyDisplayModel {
         } else {
             // 没有 pressed 残留也要清掉"连击"判定，避免把断档后的按键当成重复。
             lastCharacterKeyCode = nil
+        }
+        // 鼠标按键状态同样来自 event tap。断档期间可能漏掉 mouseUp，
+        // 直接作废并清掉显示，避免图标/气泡停在按下状态。
+        let mouseStateBefore = mouseClickState != nil || mouseBubble != nil
+        mouseHideWorkItem?.cancel()
+        mouseHideWorkItem = nil
+        mouseBubbleExpirationWorkItem?.cancel()
+        mouseBubbleExpirationWorkItem = nil
+        mouseLeftButtonDown = false
+        mouseRightButtonDown = false
+        mouseClickState = nil
+        mouseBubble = nil
+        if mouseStateBefore {
+            revision &+= 1
         }
         if displayStyle == .keycaps {
             ensureKeycapsWatchdog()
@@ -1293,6 +1487,10 @@ private nonisolated func keyEventTapCallback(
                     || event.flags.contains(.maskControl)
                     || event.flags.contains(.maskAlternate)
             )
+        } else if type == .leftMouseDown || type == .leftMouseUp {
+            model.handleMouseButton(isLeft: true, isDown: type == .leftMouseDown)
+        } else if type == .rightMouseDown || type == .rightMouseUp {
+            model.handleMouseButton(isLeft: false, isDown: type == .rightMouseDown)
         } else if type == .flagsChanged {
             let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
             model.handleModifier(keyCode: keyCode)

@@ -198,6 +198,8 @@ struct KeyOverlayConfiguration: Equatable {
     var trackpadIndicatorEnabled: Bool
     /// 需要显示的触摸手指数（1–4）。默认 2/3/4，单指默认不显示。
     var trackpadVisibleFingerCounts: Set<Int>
+    /// 是否显示鼠标点击（左键 / 右键 / 左右键同时按下）。默认关闭。
+    var mouseClickIndicatorEnabled: Bool
 }
 
 extension KeyOverlayConfiguration {
@@ -246,7 +248,8 @@ extension KeyOverlayConfiguration {
             keycapTheme: KeycapTheme(rawValue: text("overlay.keycapTheme", KeycapTheme.dark.rawValue)) ?? .dark,
             screenTarget: OverlayScreenTarget(storageValue: text("overlay.screenTarget", OverlayScreenTarget.followMouse.storageValue)),
             trackpadIndicatorEnabled: flag("overlay.trackpadIndicatorEnabled", false),
-            trackpadVisibleFingerCounts: Self.trackpadFingerCounts(from: trackpadMask)
+            trackpadVisibleFingerCounts: Self.trackpadFingerCounts(from: trackpadMask),
+            mouseClickIndicatorEnabled: flag("overlay.mouseClickIndicatorEnabled", false)
         )
         configuration.stageMaxCharacters = min(max(configuration.stageMaxCharacters, 1), 100)
         configuration.stageWidth = min(

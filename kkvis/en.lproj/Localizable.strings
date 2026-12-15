@@ -133,3 +133,14 @@
 "手指在触摸板上移动时显示所选的手指数；静止约 0.3 秒后隐藏。需要输入监控权限。" = "Show the selected finger counts while they move on the trackpad; hide after about 0.3 seconds without motion. Requires Input Monitoring.";
 "未选择任何手势，触摸指示不会显示" = "No gestures selected; the touch indicator will not appear.";
 "开启后可选择要显示的手指数量" = "Enable this to choose which finger counts to show.";
+
+"鼠标" = "Mouse";
+"在浮层中显示鼠标左键、右键及左右键同时按下" = "Show left, right, and simultaneous left+right mouse clicks in the overlay";
+"显示鼠标点击" = "Show mouse clicks";
+"按下鼠标左键、右键或同时按下时显示对应图标；松开约 0.3 秒后隐藏。需要输入监控权限。" = "Show the matching icon when you press the left button, the right button, or both; hide about 0.3 seconds after releasing. Requires Input Monitoring.";
+"鼠标左键" = "Mouse left button";
+"鼠标右键" = "Mouse right button";
+"鼠标左右键" = "Mouse left and right buttons";
+"左键" = "Left";
+"右键" = "Right";
+"左右键" = "Left + Right";

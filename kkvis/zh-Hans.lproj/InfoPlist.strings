@@ -1,2 +1,2 @@
-"NSInputMonitoringUsageDescription" = "实时显示你按下的按键；不会读取或保存输入内容。";
+"NSInputMonitoringUsageDescription" = "实时显示你按下的按键与鼠标点击；不会读取或保存输入内容。";
 "CFBundleDisplayName" = "KKvis";

@@ -14,7 +14,7 @@ SVG 源文件
 
 | 模式 | PDF | Contents.json | App 渲染 |
 |---|---|---|---|
-| `template` | 颜色替换为白色，只用 alpha | `template-rendering-intent: template` | `.renderingMode(.template)` + `TrackpadFingerIconTint` |
+| `template` | 颜色替换为白色，只用 alpha | `template-rendering-intent: template` | `.renderingMode(.template)` + `OverlayIconTint` |
 | `original` | 保留 SVG 自带颜色 | `template-rendering-intent: original` | `.renderingMode(.original)`，忽略 tint |
 
 当前图标是**黑边 + 白色填充**，必须用 `original`；template 会把黑边和白填充压成同一个 alpha，变成单色剪影。

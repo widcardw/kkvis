@@ -4,6 +4,7 @@ import SwiftUI
 struct GroupedOverlayView: View {
     let groups: [KeyGroup]
     let touchBubble: TouchBubble?
+    let mouseBubble: MouseClickBubble?
     let configuration: KeyOverlayConfiguration
 
     var body: some View {
@@ -16,9 +17,26 @@ struct GroupedOverlayView: View {
                     // 旧气泡上浮由 VStack 布局变化自然产生。
                     .transition(.opacity)
             }
+            // 鼠标点击气泡放在触摸气泡上方，保证已有的触摸气泡仍在最底部。
+            if let mouseBubble {
+                IndicatorBubbleView(configuration: configuration) {
+                    MouseClickIcon(
+                        state: mouseBubble.state,
+                        size: max(14, configuration.fontSize * 1.2),
+                        tint: .fixed(.white)
+                    )
+                }
+                .transition(.opacity)
+            }
             if let touchBubble {
-                TouchBubbleView(bubble: touchBubble, configuration: configuration)
-                    .transition(.opacity)
+                IndicatorBubbleView(configuration: configuration) {
+                    TrackpadFingerIcon(
+                        count: touchBubble.fingerCount,
+                        size: max(14, configuration.fontSize * 1.2),
+                        tint: .fixed(.white)
+                    )
+                }
+                .transition(.opacity)
             }
         }
         // 气泡在固定高度的面板内始终底部对齐：新气泡从底部插入，
@@ -34,32 +52,36 @@ struct GroupedOverlayView: View {
     }
 
     private var animationIDs: [UUID] {
-        groups.map(\.id) + (touchBubble.map { [$0.id] } ?? [])
+        groups.map(\.id)
+            + (mouseBubble.map { [$0.id] } ?? [])
+            + (touchBubble.map { [$0.id] } ?? [])
     }
 }
 
-private struct TouchBubbleView: View {
-    let bubble: TouchBubble
+/// 触摸/鼠标状态气泡：与按键气泡同背景、圆角、描边；内容只有图标。
+private struct IndicatorBubbleView<Icon: View>: View {
     let configuration: KeyOverlayConfiguration
+    let icon: Icon
+
+    init(configuration: KeyOverlayConfiguration, @ViewBuilder icon: () -> Icon) {
+        self.configuration = configuration
+        self.icon = icon()
+    }
 
     var body: some View {
-        TrackpadFingerIcon(
-            count: bubble.fingerCount,
-            size: max(14, configuration.fontSize * 1.2),
-            tint: .fixed(.white)
-        )
-        .fixedSize()
-        .padding(.horizontal, configuration.keyPadding + 10)
-        .padding(.vertical, configuration.keyPadding + 6)
-        .background(
-            .black.opacity(0.76),
-            in: RoundedRectangle(cornerRadius: 16, style: .circular)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .circular))
-        .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .circular)
-                .strokeBorder(.white.opacity(0.22), lineWidth: 1)
-        }
+        icon
+            .fixedSize()
+            .padding(.horizontal, configuration.keyPadding + 10)
+            .padding(.vertical, configuration.keyPadding + 6)
+            .background(
+                .black.opacity(0.76),
+                in: RoundedRectangle(cornerRadius: 16, style: .circular)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .circular))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .circular)
+                    .strokeBorder(.white.opacity(0.22), lineWidth: 1)
+            }
     }
 }
 

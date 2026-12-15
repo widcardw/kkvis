@@ -84,8 +84,19 @@
 - keycaps：键帽行最后一格，同主题、不参与按压/重复计数。grouped：独立 `TouchBubble`，同一手势只建一个、原地换图标、占 4 个槽位之一（有触摸时按键气泡最多 3 个）。stage：底栏右侧固定槽位，Stage 已隐藏时不被触摸唤醒，也不重置 Stage 计时。
 - 失败关闭：`dlopen` / 符号 / 数值校验失败时 `TrackpadTouchMonitor.isSupported == false`，设置禁用，按键主功能不受影响。
 - `TrackpadTouchUpdate.sequence` 用于丢弃 stop/start 之间乱序到达的旧回调；`KeyDisplayModel` 只应用比上次更新的序号。
-- 图标源在 `icon-assets/`，通过 `scripts/trackpad-icons/convert.sh`（manifest `icons.conf`）转成 PDF。默认 `auto`：多色 SVG → `original`（保留 PDF 自带颜色，同步 `TrackpadIconArtworkMode.preservesColors = true`，App 用 `.renderingMode(.original)` 并忽略 tint）；单色 → `template`，用 `TrackpadFingerIconTint` 上色（`.keycapTheme` / `.fixed`）。
+- 图标源在 `icon-assets/`，通过 `scripts/trackpad-icons/convert.sh`（manifest `icons.conf`）转成 PDF。默认 `auto`：多色 SVG → `original`（保留 PDF 自带颜色，同步 `TrackpadIconArtworkMode.preservesColors = true`，App 用 `.renderingMode(.original)` 并忽略 tint）；单色 → `template`，用 `OverlayIconTint` 上色（`.keycapTheme` / `.fixed`）。
 - 已知小问题：grouped 触摸气泡把最旧按键气泡挤出后，气泡消失时旧按键气泡若未过期会重新出现；先观察再决定是否永久移除。
+
+## 3c. 鼠标点击显示
+
+- 设置键 `overlay.mouseClickIndicatorEnabled`，**默认关闭**；设置“显示”页“鼠标”卡片可开。与触摸板开关互相独立。
+- 复用键盘的 event tap：事件掩码额外监听 `leftMouseDown/Up`、`rightMouseDown/Up`，不新增 TCC，仍依赖现有“输入监控”。监听期间始终跟踪左右键物理状态，即使显示关闭也不丢状态；开关只决定是否写入显示状态。
+- 模型：`mouseClickState: MouseClickState?`（nil = 隐藏）与 grouped 用的 `mouseBubble: MouseClickBubble?`。左/右/左右键同时按下分别显示 `.left` / `.right` / `.both`；左右键同时按下使用 `lr-click.svg`。
+- 显示节奏：按住时实时更新；全部松开后图标再保留 0.3 秒（`mouseClickLingerDuration`，与触摸板静止约 0.3 秒后隐藏一致）。grouped 气泡在状态归零后再停留 `groupDuration` 秒淡出，状态变化原地换图标；与触摸气泡并存时各占一个气泡槽位（两个都存在时按键气泡最多 2 个）。
+- 三种模式：keycaps 键帽行最右侧、触摸格左侧（顺序 `keys → mouse → trackpad`，同主题、不参与按压/重复计数）；grouped 独立气泡放在触摸气泡上方；stage 底栏右侧固定槽位（鼠标在左、触摸在右，两个 24×24 槽位始终占宽，不挤动修饰键）。鼠标点击不重置 Stage 计时，Stage 已隐藏时不唤醒。
+- event tap 断档（`invalidateStateAfterTapGap`）会作废左右键状态并清掉显示，避免漏掉 mouseUp 后图标卡住；`stopMonitoring` 与关闭开关同样清状态。grouped 气泡重建遵循 `setDisplayStyle`。
+- 图标：`icon-assets/left-click.svg`、`right-click.svg`、`lr-click.svg`（黑色外轮廓 + 白色内部 + 被按下按键的浅蓝色 `#8AB4F8` 填充；不用斜线阴影，旧斜线版备份在 `icon-assets/_unused/mouse-hatch/`）。用 `scripts/mouse-icons/convert.sh`（manifest `icons.conf`）转 PDF 到 `MouseClickLeft/Right/Both.imageset`，并生成 `MouseClickIconArtworkMode.swift`；`MouseClickIcon` 与触摸板一样按 `preservesColors` 选择 original/template，模板模式用 `OverlayIconTint` 上色。
+- `KeyOverlayPresentation` / `PendingUpdate` / `scheduleUpdate` / `update` / `ContentView` 的推送与 `handleAppear` 均带 `mouseClickState` 与 `mouseBubble`；始终通过 `revision` 触发更新，不新增单独观察属性。
 
 ## 4. 布局与面板
 
@@ -199,8 +210,10 @@
 | `KeycapsOverlayView.swift` / `GroupedOverlayView.swift` / `StageOverlayView.swift` | 三种模式视图 |
 | `TrackpadTouchSupport.h/.c` | 私有 MultitouchSupport 的 C 隔离层（dlopen、Finger 结构、设备启停） |
 | `TrackpadTouchMonitor.swift` | 触摸监视生命周期、120Hz 后台过滤、主线程发布、唤醒重启 |
-| `TrackpadFingerIcon.swift` | 1–4 指矢量图标视图（template tint / original） |
+| `TrackpadFingerIcon.swift` | 1–4 指矢量图标视图（template tint / original）；`OverlayIconTint` 共享着色类型 |
 | `TrackpadIconArtworkMode.swift` | convert.sh 生成的资源模式（preservesColors） |
+| `MouseClickIcon.swift` | 鼠标左键/右键/左右键图标视图（template tint / original） |
+| `MouseClickIconArtworkMode.swift` | 鼠标 convert.sh 生成的资源模式（preservesColors） |
 | `StatusBarController.swift` | 菜单栏图标与菜单 |
 
 项目使用 `project.pbxproj`（**Xcode 27 项目格式，`objectVersion = 110`**），源目录采用 `PBXFileSystemSynchronizedRootGroup`（`path = kkvis`）同步，新增 `.swift` 无需修改项目文件。

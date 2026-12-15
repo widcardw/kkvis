@@ -1,13 +1,16 @@
 #if os(macOS)
 import SwiftUI
 
-/// 触摸板图标的着色方式。
-enum TrackpadFingerIconTint {
+/// 浮层指示图标的着色方式（template 资源用；original 资源忽略 tint）。
+enum OverlayIconTint {
     /// 跟随键帽的深色/浅色主题（keycaps 模式默认）。
     case keycapTheme(KeycapTheme)
     /// 深浅主题共用一套颜色：适用于 light/dark 下设计一致的图标。
     case fixed(Color)
 }
+
+/// 兼容旧名字，触摸板调用点仍可使用。
+typealias TrackpadFingerIconTint = OverlayIconTint
 
 /// 1–4 指触摸板图标。
 /// template 资源只提供形状，颜色由 `tint` 决定；
@@ -15,7 +18,7 @@ enum TrackpadFingerIconTint {
 struct TrackpadFingerIcon: View {
     let count: Int
     let size: CGFloat
-    let tint: TrackpadFingerIconTint
+    let tint: OverlayIconTint
     /// 为 true 时保留 PDF/SVG 自带颜色（例如黑边 + 白色填充），此时忽略 tint。
     /// 默认值由 convert.sh 自动生成到 TrackpadIconArtworkMode.swift。
     var preservesColors: Bool = TrackpadIconArtworkMode.preservesColors
@@ -40,7 +43,7 @@ struct TrackpadFingerIcon: View {
     }
 }
 
-private extension TrackpadFingerIconTint {
+extension OverlayIconTint {
     var color: Color {
         switch self {
         case .keycapTheme(let theme): theme.textColor

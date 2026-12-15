@@ -6,6 +6,7 @@ struct StageOverlayView: View {
     let pressedKeyCodes: [UInt16]
     let stageHasFilled: Bool
     let trackpadTouchCount: Int
+    let mouseClickState: MouseClickState?
     let configuration: KeyOverlayConfiguration
 
     var body: some View {
@@ -65,10 +66,19 @@ struct StageOverlayView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .center)
 
-                // 触摸图标固定在右侧，不挤动居中的修饰键；空槽位始终占宽，
-                // 出现/消失时修饰键不会左右跳。
-                HStack(spacing: 0) {
+                // 鼠标/触摸图标固定在右侧，不挤动居中的修饰键。
+                // 两个槽位始终占宽：鼠标在左、触摸在右，出现/消失时图标与修饰键都不会跳。
+                HStack(spacing: 6) {
                     Spacer(minLength: 0)
+                    if let mouseClickState {
+                        MouseClickIcon(
+                            state: mouseClickState,
+                            size: 24,
+                            tint: .fixed(.white)
+                        )
+                    } else {
+                        Color.clear.frame(width: 24, height: 24)
+                    }
                     if trackpadTouchCount > 0 {
                         TrackpadFingerIcon(
                             count: trackpadTouchCount,
@@ -76,7 +86,6 @@ struct StageOverlayView: View {
                             tint: .fixed(.white)
                         )
                     } else {
-                        // 空槽位与图标同尺寸，出现/消失时修饰键不会左右跳。
                         Color.clear.frame(width: 24, height: 24)
                     }
                 }
