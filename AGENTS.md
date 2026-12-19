@@ -103,6 +103,7 @@
 - `KeyOverlayLayout` 承载全部几何计算。
 - grouped 面板尺寸**固定**（宽 = 屏幕可用宽度 × 占比；高 = 4 个气泡槽位），气泡底部对齐，旧气泡原地淡出、剩余气泡不动。
 - grouped 动画只用 `.opacity`；"上浮"由 VStack 布局产生，不用 `.move(edge:.top)`（会瞬移到顶部）。**不要按 `keys.count` 做动画**：每次按键都会重跑整行布局（见性能要点）。
+- grouped 按键气泡的淡入淡出**不用 `.transition(.opacity)`**：最后一个气泡离场时 VStack 容器尺寸会变，SwiftUI 的布局动画会把离场气泡往容器中心带几 pt（左下位置看起来像往屏幕中间漂）。改为两阶段：`KeyGroup.isExpiring` 置 true → 视图用 `.opacity` + `.animation(value: isExpiring)` 原地淡出（气泡仍占位）→ `groupFadeOutDuration` (0.28s) 后 model 才 `groups.remove`。淡出中途又来按键会取消移除计时并复活（`scheduleGroupExpiration` 里把 isExpiring 置回 false）。淡入同样不走 transition，用 `GroupedBubble` 的 `@State hasAppeared` + `onAppear` 做 opacity 动画。`animationIDs` 的 `.animation` 仍保留，用来动画旧气泡上浮（现在只影响排版位移，不再影响淡入淡出）。
 - keycaps 立体效果：两层完整圆角矩形（上层矮 `depth`），底部露出月牙；**不用矩形条**（圆角不匹配会像一根棍子）。不画外投影（三种模式统一无阴影，性能考虑）。按下/松开**瞬时切换 `depth`，不做缓动动画**。
 - keycaps 主题 `KeycapTheme`：`bodyFill` / `sidewallFill` / `textColor` / `strokeColor`。仅 keycaps 支持，stage/grouped 固定深色。
 
@@ -146,6 +147,7 @@
 - **配置从 UserDefaults 读取**：`KeyOverlayConfiguration.load()` 读取与 `@AppStorage` 同一批键；`KeyOverlayController` 监听 `UserDefaults.didChangeNotification` 刷新浮层，因此配置不依赖设置窗口是否打开。UserDefaults 是显示模式的权威来源，`refreshFromDefaults()` 会把它同步回 `model.setDisplayStyle`（托盘改模式时窗口可能没开）。
 - 模式/配置切换用 `scheduleUpdate(..., force: true)` 跳过 33ms 固定窗口节流，立即生效。
 - **event tap 断档要重建，不能只 `tapEnable`**：SIGSTOP / secure input 后旧 port 的 `CGEvent.tapIsEnabled` 会误报 true，实际收不到事件。`reenableEventTap` 先作废断档期间的 pressed 状态（keycaps 同时移除对应显示键），再 teardown + 重建；重建失败按 1s/10s 重试。secure input 不发 disable 回调，用 0.25s 的 `IsSecureEventInputEnabled` 健康检查，结束后延迟 1s 重建。keycaps 另有 1s watchdog 清理“已松开且超过 `releaseDuration`”的显示键，并用连续两次 `CGEventSourceKeyState(.combinedSessionState, key:)` 对账 pressed（Fn 63 跳过）；`setDisplayStyle` 会清 `pressedKeyCodes`。
+- **系统快捷键重放要去重**：⌘Space 触发的 Spotlight / Siri 会在原始 keyUp 后约 2–3ms 以**另一个进程**（`eventSourceUnixProcessID` 不同）重放一对 keyDown/keyUp（只对短按触发；长按 600ms 没有）。不过滤的话 group/stage 会把同一个 `⌘␣` 显示两遍（⌘A 等普通组合不会重放）。`handle` 记录每个键最近一次被接受的 keyUp 的事件 `event.timestamp` 与 source PID；100ms 内同 keyCode 的 keyDown 若时间戳在窗口内且来源进程不同 → 直接忽略（后续重放的 keyUp 因 pressed 不含它自然被忽略）。`flagsChanged` 的 `handleModifier` 调用不带时间戳，不参与。
 - **NSPanel 不能在 App.init 阶段创建**：`NSApplication` 单例此时尚未就绪，创建 `NSPanel` 会触发
   `More than one NSApplication instance was created` 警告。用 `KeyOverlayController.allowPanelCreation()`
   门控，`makePanelIfNeeded()` 在未放行时返回 nil（`update()` 直接跳过），放行时机为窗口 `onAppear`。
@@ -175,7 +177,7 @@
 - **不要给按键追加做 SwiftUI 布局动画**：
   - grouped 的 `.animation(value: groups.map { $0.keys.count })` 让每次按键重跑整行布局，实测 grouped 50% → 16%；
   - stage 的 `.animation(value: keys)` 同理，40% → 14%；
-  - 新建/删除气泡的 `.transition(.opacity)` + `.animation(value: groups.map(\.id))` 保留（低频，观感需要）。
+  - 旧气泡上浮仍用 `.animation(value: groups.map(\.id))`（低频，观感需要）；按键气泡的淡入淡出已改为手动 opacity 动画（见第 4 节）。
 - keycaps 面板尺寸**固定**为「屏幕可用宽度 − 2×edgeMargin」，内容按 `position` 水平对齐；键数变化不再 `setContentSize`，消除 `update` 内 `_oldPlaceWindow` → 同步 `layoutViewTree` 的整树布局（固定 vs 动态面板 A/B：约低 3 个点）。`NSHostingView.sizingOptions = []`。
 - **观察合并**：`KeyDisplayModel.revision` 每次改变浮层内容 +1；controller 只观察 `revision` + `stageHasFilled` / `stageIsHidden` / `displayStyle`。不要再逐个观察 `displayedKeys` / `groups` / `pressedKeyCodes`（一次按键 2–3 次回调 + 主队列跳转）。新增会改显示状态的异步路径（过期、清空等）必须 `revision &+= 1`。
 - `KeyLabel.stageWidth` 有 256 项字符宽度缓存（stage 追加/裁剪高频测量）。

@@ -38,6 +38,10 @@ struct KeyGroup: Identifiable, Equatable {
     let id: UUID
     var keys: [DisplayedKey]
     let createdAt: TimeInterval
+    /// 过期后先原地淡出，动画结束才真正从 groups 里移除。
+    /// 淡出期间仍占一个气泡槽位（容器尺寸不变），否则 SwiftUI 会在气泡离场时
+    /// 对容器尺寸做布局动画，让淡出的气泡往容器中心偏一点。
+    var isExpiring: Bool = false
 
     init(id: UUID = UUID(), keys: [DisplayedKey] = [], createdAt: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         self.id = id
@@ -129,6 +133,8 @@ final class KeyDisplayModel {
     @ObservationIgnored private var stageClearWorkItem: DispatchWorkItem?
     @ObservationIgnored private var stageIdleHideWorkItem: DispatchWorkItem?
     @ObservationIgnored private var groupExpirationWorkItems: [UUID: DispatchWorkItem] = [:]
+    /// 淡出动画结束后真正移除气泡的计时器。
+    @ObservationIgnored private var groupRemovalWorkItems: [UUID: DispatchWorkItem] = [:]
     /// 每个气泡已测量的内容宽度缓存（key: group.id），避免每次按键都全量重测已有字符。
     /// 失效条件：气泡 keys 变化 / 字号、字符模式、字体变化（此时整体清空）。
     @ObservationIgnored private var groupWidthCache: [UUID: CGFloat] = [:]
@@ -165,11 +171,18 @@ final class KeyDisplayModel {
     @ObservationIgnored private var pressCounts: [UInt16: Int] = [:]
     @ObservationIgnored private var releaseTimes: [UInt16: TimeInterval] = [:]
     @ObservationIgnored private var lastCharacterKeyCode: UInt16?
+    /// 每个键最近一次被接受的 keyUp 的事件时间戳与来源进程。
+    /// 仅用于识别并忽略系统快捷键（Spotlight / Siri 等）在触发后重放的 keyDown。
+    @ObservationIgnored private var lastKeyUpEvent: [UInt16: (timestamp: UInt64, sourcePID: Int64)] = [:]
 
     private static let keycapsWatchdogInterval: TimeInterval = 1.0
     private static let tapHealthInterval: TimeInterval = 0.25
     /// 鼠标松开后图标保留的时长，与触摸板"静止约 0.3 秒后隐藏"保持一致。
     private static let mouseClickLingerDuration: TimeInterval = 0.3
+    /// 与 GroupedOverlayView 的淡出动画时长保持一致。
+    static let groupFadeOutDuration: TimeInterval = 0.28
+    /// 系统快捷键重放的 keyDown 通常紧跟原始 keyUp（实测约 2–3ms）。
+    private static let shortcutReplayWindow: UInt64 = 100_000_000
     private static let modifierKeyCodes: Set<UInt16> = [54, 55, 56, 57, 58, 59, 60, 61, 62, 63]
     private static let stageTextModifierKeyCodes: Set<UInt16> = [54, 55, 56, 58, 59, 60, 61, 62]
     private static let groupedTextModifierKeyCodes: Set<UInt16> = [54, 55, 56, 58, 59, 60, 61, 62]
@@ -284,6 +297,8 @@ final class KeyDisplayModel {
         stageLastActivityTime = nil
         groupExpirationWorkItems.values.forEach { $0.cancel() }
         groupExpirationWorkItems.removeAll()
+        groupRemovalWorkItems.values.forEach { $0.cancel() }
+        groupRemovalWorkItems.removeAll()
         pressedKeyCodes.removeAll()
         displayedKeys.removeAll()
         groups.removeAll()
@@ -292,6 +307,7 @@ final class KeyDisplayModel {
         pressCounts.removeAll()
         releaseTimes.removeAll()
         lastCharacterKeyCode = nil
+        lastKeyUpEvent.removeAll()
         revision &+= 1
     }
 
@@ -426,6 +442,8 @@ final class KeyDisplayModel {
         stageHasFilled = false
         groupExpirationWorkItems.values.forEach { $0.cancel() }
         groupExpirationWorkItems.removeAll()
+        groupRemovalWorkItems.values.forEach { $0.cancel() }
+        groupRemovalWorkItems.removeAll()
         displayedKeys.removeAll()
         groups.removeAll()
         groupWidthCache.removeAll()
@@ -447,6 +465,7 @@ final class KeyDisplayModel {
         pressCounts.removeAll()
         releaseTimes.removeAll()
         lastCharacterKeyCode = nil
+        lastKeyUpEvent.removeAll()
         if style == .stage {
             recordStageInput()
         }
@@ -693,16 +712,36 @@ final class KeyDisplayModel {
         }
     }
 
-    fileprivate func handle(keyCode: UInt16, isDown: Bool, isModified: Bool = false, hasNonShiftModifier: Bool = false) {
+    fileprivate func handle(
+        keyCode: UInt16,
+        isDown: Bool,
+        isModified: Bool = false,
+        hasNonShiftModifier: Bool = false,
+        eventTimestamp: UInt64 = 0,
+        eventSourcePID: Int64 = 0
+    ) {
         // 自动重复（按住不放的 keyDown）和"松开未按下的键"不改变任何显示状态，
         // 直接返回，避免它们也发 revision 通知造成无谓重绘。
         if isDown {
             guard !pressedKeyCodes.contains(keyCode) else { return }
+            // 系统快捷键（Spotlight / Siri 等）触发后，系统会以另一个进程立刻重放一次
+            // keyDown/keyUp（实测紧跟原 keyUp 约 2–3ms）。不忽略它的话 group/stage 会把
+            // 同一个组合显示两遍（⌘A 等普通组合不受影响）。
+            if eventTimestamp != 0,
+               let last = lastKeyUpEvent[keyCode],
+               eventTimestamp >= last.timestamp,
+               eventTimestamp - last.timestamp <= Self.shortcutReplayWindow,
+               eventSourcePID != last.sourcePID {
+                return
+            }
         } else {
             guard pressedKeyCodes.contains(keyCode) else { return }
         }
         handleImpl(keyCode: keyCode, isDown: isDown, isModified: isModified, hasNonShiftModifier: hasNonShiftModifier)
         revision &+= 1
+        if !isDown, eventTimestamp != 0 {
+            lastKeyUpEvent[keyCode] = (eventTimestamp, eventSourcePID)
+        }
         if displayStyle == .keycaps {
             ensureKeycapsWatchdog()
         }
@@ -987,6 +1026,7 @@ final class KeyDisplayModel {
             // 没有 pressed 残留也要清掉"连击"判定，避免把断档后的按键当成重复。
             lastCharacterKeyCode = nil
         }
+        lastKeyUpEvent.removeAll()
         // 鼠标按键状态同样来自 event tap。断档期间可能漏掉 mouseUp，
         // 直接作废并清掉显示，避免图标/气泡停在按下状态。
         let mouseStateBefore = mouseClickState != nil || mouseBubble != nil
@@ -1425,15 +1465,39 @@ final class KeyDisplayModel {
 
     private func scheduleGroupExpiration(for groupId: UUID) {
         groupExpirationWorkItems[groupId]?.cancel()
+        groupRemovalWorkItems[groupId]?.cancel()
+        groupRemovalWorkItems[groupId] = nil
+        // 淡出中途又来按键：复活该气泡，重新开始它的存活计时。
+        if let index = groups.firstIndex(where: { $0.id == groupId }), groups[index].isExpiring {
+            groups[index].isExpiring = false
+        }
         let workItem = DispatchWorkItem { [weak self] in
             guard let self else { return }
-            self.groups.removeAll { $0.id == groupId }
             self.groupExpirationWorkItems[groupId] = nil
-            self.groupWidthCache[groupId] = nil
-            self.revision &+= 1
+            self.beginGroupFadeOut(for: groupId)
         }
         groupExpirationWorkItems[groupId] = workItem
         DispatchQueue.main.asyncAfter(deadline: .now() + groupDuration, execute: workItem)
+    }
+
+    /// 到期后先标记为淡出（视图只改 opacity，气泡仍占位），
+    /// 等淡出动画结束再从 groups 里真正移除。
+    private func beginGroupFadeOut(for groupId: UUID) {
+        guard let index = groups.firstIndex(where: { $0.id == groupId }),
+              !groups[index].isExpiring else { return }
+        groups[index].isExpiring = true
+        revision &+= 1
+
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.groupRemovalWorkItems[groupId] = nil
+            guard let index = self.groups.firstIndex(where: { $0.id == groupId }) else { return }
+            self.groups.remove(at: index)
+            self.groupWidthCache[groupId] = nil
+            self.revision &+= 1
+        }
+        groupRemovalWorkItems[groupId] = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.groupFadeOutDuration, execute: workItem)
     }
 
     private func scheduleRelease(for keyCode: UInt16, after duration: Double? = nil) {
@@ -1485,7 +1549,10 @@ private nonisolated func keyEventTapCallback(
                 // hasNonShiftModifier 表示按住了 ⌘/⌃/⌥，此时字符按大写原样显示。
                 hasNonShiftModifier: event.flags.contains(.maskCommand)
                     || event.flags.contains(.maskControl)
-                    || event.flags.contains(.maskAlternate)
+                    || event.flags.contains(.maskAlternate),
+                // 用于识别系统快捷键触发后由别的进程重放的同一按键事件。
+                eventTimestamp: event.timestamp,
+                eventSourcePID: event.getIntegerValueField(.eventSourceUnixProcessID)
             )
         } else if type == .leftMouseDown || type == .leftMouseUp {
             model.handleMouseButton(isLeft: true, isDown: type == .leftMouseDown)
