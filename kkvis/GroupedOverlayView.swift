@@ -27,7 +27,7 @@ struct GroupedOverlayView: View {
                 IndicatorBubbleView(configuration: configuration) {
                     MouseClickIcon(
                         state: mouseBubble.state,
-                        size: max(14, configuration.fontSize * 1.2),
+                        size: max(14, configuration.groupedFontSize * 1.2),
                         tint: .fixed(.white)
                     )
                 }
@@ -37,7 +37,7 @@ struct GroupedOverlayView: View {
                 IndicatorBubbleView(configuration: configuration) {
                     TrackpadFingerIcon(
                         count: touchBubble.fingerCount,
-                        size: max(14, configuration.fontSize * 1.2),
+                        size: max(14, configuration.groupedFontSize * 1.2),
                         tint: .fixed(.white)
                     )
                 }
@@ -76,8 +76,8 @@ private struct IndicatorBubbleView<Icon: View>: View {
     var body: some View {
         icon
             .fixedSize()
-            .padding(.horizontal, configuration.keyPadding + 10)
-            .padding(.vertical, configuration.keyPadding + 6)
+            .padding(.horizontal, configuration.groupedPadding + 10)
+            .padding(.vertical, configuration.groupedPadding + 6)
             .background(
                 .black.opacity(0.76),
                 in: RoundedRectangle(cornerRadius: 16, style: .circular)
@@ -105,8 +105,8 @@ private struct GroupedBubble: View {
             }
         }
         .fixedSize(horizontal: true, vertical: false)
-        .padding(.horizontal, configuration.keyPadding + 10)
-        .padding(.vertical, configuration.keyPadding + 6)
+        .padding(.horizontal, configuration.groupedPadding + 10)
+        .padding(.vertical, configuration.groupedPadding + 6)
         .background(
             .black.opacity(0.76),
             in: RoundedRectangle(cornerRadius: 16, style: .circular)
@@ -123,7 +123,7 @@ private struct GroupedBubble: View {
         return KeyOverlayLayout.groupedSpacing(
             between: keys[index - 1],
             and: keys[index],
-            fontSize: configuration.fontSize
+            fontSize: configuration.groupedFontSize
         )
     }
 
@@ -132,14 +132,14 @@ private struct GroupedBubble: View {
             Text(KeyLabel.name(for: key, mode: configuration.characterMode))
                 .font(
                     KeyOverlayFont.font(
-                        size: configuration.fontSize,
+                        size: configuration.groupedFontSize,
                         weight: .semibold,
                         fallbackFamily: configuration.fallbackFontFamily
                     )
                 )
             if key.pressCount >= 2 {
                 Text("×\(key.pressCount)")
-                    .font(.system(size: max(9, configuration.fontSize * 0.58), weight: .bold, design: .rounded))
+                    .font(.system(size: max(9, configuration.groupedFontSize * 0.58), weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(Color.accentColor)
             }

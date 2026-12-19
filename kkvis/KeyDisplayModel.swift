@@ -166,6 +166,8 @@ final class KeyDisplayModel {
     @ObservationIgnored private var stageMaxCharacters = 12
     @ObservationIgnored private var stageWidth = KeyOverlayLayout.defaultStageWidth
     @ObservationIgnored private var stageFontSize: CGFloat = 20
+    /// grouped 宽度测量专用的字体大小（与 keycaps / stage 无关）。
+    @ObservationIgnored private var groupedFontSize: CGFloat = 20
     @ObservationIgnored private var stageFallbackFontFamily = "PingFang SC"
     @ObservationIgnored private var characterMode = KeyCharacterMode.uppercase
     @ObservationIgnored private var pressCounts: [UInt16: Int] = [:]
@@ -414,6 +416,20 @@ final class KeyDisplayModel {
     func setStageFont(size: CGFloat, fallbackFontFamily: String) {
         guard size != stageFontSize || fallbackFontFamily != stageFallbackFontFamily else { return }
         stageFontSize = size
+        stageFallbackFontFamily = fallbackFontFamily
+        groupWidthCache.removeAll()
+        stageWidthCache = nil
+        KeyOverlayLayout.invalidateKeyWidthCache()
+        if displayStyle == .stage {
+            stageHasFilled = stageContentWidth >= KeyOverlayLayout.stageUsableWidth(stageWidth)
+            trimStageCharacters()
+        }
+    }
+
+    /// grouped 的字体大小 / 内边距与 keycaps、stage 独立；宽度缓存要一起失效。
+    func setGroupedFont(size: CGFloat, fallbackFontFamily: String) {
+        guard size != groupedFontSize || fallbackFontFamily != stageFallbackFontFamily else { return }
+        groupedFontSize = size
         stageFallbackFontFamily = fallbackFontFamily
         groupWidthCache.removeAll()
         stageWidthCache = nil
@@ -1095,7 +1111,7 @@ final class KeyDisplayModel {
         let activeModifiers = Self.sortedModifiers(in: pressedKeyCodes)
         let maxWidth = KeyOverlayLayout.groupedMaxWidth(
             ratioPercent: groupWidthRatioPercent,
-            fontSize: stageFontSize,
+            fontSize: groupedFontSize,
             characterMode: characterMode,
             fallbackFontFamily: stageFallbackFontFamily,
             screenTarget: screenTarget
@@ -1131,13 +1147,13 @@ final class KeyDisplayModel {
                     KeyOverlayLayout.groupedSpacing(
                         between: $0,
                         and: newKey,
-                        fontSize: stageFontSize
+                        fontSize: groupedFontSize
                     )
                 } ?? 0
                 let widthAfterAppend = baseWidth + gap + KeyOverlayLayout.keyItemWidth(
                     for: newKey,
                     characterMode: characterMode,
-                    fontSize: stageFontSize,
+                    fontSize: groupedFontSize,
                     fallbackFontFamily: stageFallbackFontFamily
                 )
                 if widthAfterAppend <= effectiveMaxWidth {
@@ -1222,7 +1238,7 @@ final class KeyDisplayModel {
             groupWidthCache[group.id] = KeyOverlayLayout.groupWidth(
                 forKeys: group.keys,
                 characterMode: characterMode,
-                fontSize: stageFontSize,
+                fontSize: groupedFontSize,
                 fallbackFontFamily: stageFallbackFontFamily
             )
             return
@@ -1233,13 +1249,13 @@ final class KeyDisplayModel {
             let oldKeyWidth = KeyOverlayLayout.keyItemWidth(
                 for: mergedFromKey,
                 characterMode: characterMode,
-                fontSize: stageFontSize,
+                fontSize: groupedFontSize,
                 fallbackFontFamily: stageFallbackFontFamily
             )
             let newKeyWidth = KeyOverlayLayout.keyItemWidth(
                 for: lastKey,
                 characterMode: characterMode,
-                fontSize: stageFontSize,
+                fontSize: groupedFontSize,
                 fallbackFontFamily: stageFallbackFontFamily
             )
             groupWidthCache[group.id] = previousWidth - oldKeyWidth + newKeyWidth
@@ -1251,13 +1267,13 @@ final class KeyDisplayModel {
             ? KeyOverlayLayout.groupedSpacing(
                 between: group.keys[lastIndex - 1],
                 and: lastKey,
-                fontSize: stageFontSize
+                fontSize: groupedFontSize
             )
             : 0
         let keyWidth = KeyOverlayLayout.keyItemWidth(
             for: lastKey,
             characterMode: characterMode,
-            fontSize: stageFontSize,
+            fontSize: groupedFontSize,
             fallbackFontFamily: stageFallbackFontFamily
         )
         groupWidthCache[group.id] = previousWidth + gap + keyWidth

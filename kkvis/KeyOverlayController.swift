@@ -20,8 +20,11 @@ private final class KeyOverlayPresentation {
 
     var configuration = KeyOverlayConfiguration(
         position: .bottomCenter,
-        fontSize: 20,
-        keyPadding: 8,
+        keycapsFontSize: 20,
+        keycapsPadding: 8,
+        groupedFontSize: 20,
+        groupedPadding: 8,
+        stageFontSize: 20,
         keycapSpacing: 6,
         edgeMargin: 36,
         releaseDuration: 0.5,
@@ -30,6 +33,7 @@ private final class KeyOverlayPresentation {
         stageDuration: 2,
         stageMaxCharacters: 12,
         stageWidth: KeyOverlayLayout.defaultStageWidth,
+        stageHeight: KeyOverlayLayout.defaultStageHeight,
         stageIdleHideDuration: 60,
         characterMode: .uppercase,
         displayStyle: .keycaps,
@@ -521,7 +525,7 @@ private struct KeyOverlayView: View {
                 )
                 .frame(
                     width: configuration.stageWidth,
-                    height: KeyOverlayLayout.stageHeight,
+                    height: configuration.stageHeight,
                     alignment: .topLeading
                 )
             } else if configuration.displayStyle == .grouped {

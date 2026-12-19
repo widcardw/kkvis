@@ -15,6 +15,9 @@
 "最多显示字符" = "Maximum characters";
 "个" = "chars";
 "Stage 宽度" = "Stage width";
+"字体" = "Font";
+"所有显示模式共用；字号与内边距在“显示”页按模式单独设置" = "Shared by all display modes; set font size and padding per mode on the Display tab";
+"Stage 高度" = "Stage height";
 "空闲时隐藏" = "Hide when idle";
 "永不隐藏" = "Never";
 "30 秒" = "30 sec";

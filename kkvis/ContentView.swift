@@ -9,8 +9,11 @@ struct ContentView: View {
     let overlayController: KeyOverlayController
     @State private var stageMaxCharactersText = ""
     @State private var fontCatalog = ContentView.fallbackFontCatalog
-    @AppStorage("overlay.keyFontSize") private var keyFontSize = 20.0
-    @AppStorage("overlay.keyPadding") private var keyPadding = 8.0
+    @AppStorage("overlay.keycapsFontSize") private var keycapsFontSize = 20.0
+    @AppStorage("overlay.keycapsPadding") private var keycapsPadding = 8.0
+    @AppStorage("overlay.groupedFontSize") private var groupedFontSize = 20.0
+    @AppStorage("overlay.groupedPadding") private var groupedPadding = 4.0
+    @AppStorage("overlay.stageFontSize") private var stageFontSize = 20.0
     @AppStorage("overlay.keycapSpacing") private var keycapSpacing = 6.0
     @AppStorage("overlay.edgeMargin") private var edgeMargin = 36.0
     @AppStorage("overlay.releaseDuration") private var releaseDuration = 0.5
@@ -20,6 +23,7 @@ struct ContentView: View {
     @AppStorage("overlay.stageMaxCharacters") private var stageMaxCharacters = 12.0
     @AppStorage("overlay.stageMaxCharactersMigrated") private var stageMaxCharactersMigrated = false
     @AppStorage("overlay.stageWidth") private var stageWidth = Double(KeyOverlayLayout.defaultStageWidth)
+    @AppStorage("overlay.stageHeight") private var stageHeight = Double(KeyOverlayLayout.defaultStageHeight)
     @AppStorage("overlay.stageIdleHideDuration") private var stageIdleHideDuration = 60.0
     @AppStorage("overlay.position") private var positionRawValue = OverlayPosition.bottomCenter.rawValue
     @AppStorage("overlay.characterMode") private var characterModeRawValue = KeyCharacterMode.uppercase.rawValue
@@ -48,8 +52,11 @@ struct ContentView: View {
     var overlayConfiguration: KeyOverlayConfiguration {
         KeyOverlayConfiguration(
             position: OverlayPosition(rawValue: positionRawValue) ?? .bottomCenter,
-            fontSize: keyFontSize,
-            keyPadding: keyPadding,
+            keycapsFontSize: keycapsFontSize,
+            keycapsPadding: keycapsPadding,
+            groupedFontSize: groupedFontSize,
+            groupedPadding: groupedPadding,
+            stageFontSize: stageFontSize,
             keycapSpacing: keycapSpacing,
             edgeMargin: edgeMargin,
             releaseDuration: releaseDuration,
@@ -58,6 +65,7 @@ struct ContentView: View {
             stageDuration: stageDuration,
             stageMaxCharacters: Int(stageMaxCharacters),
             stageWidth: CGFloat(stageWidth),
+            stageHeight: CGFloat(stageHeight),
             stageIdleHideDuration: stageIdleHideDuration,
             characterMode: KeyCharacterMode(rawValue: characterModeRawValue) ?? .uppercase,
             displayStyle: KeyDisplayStyle(rawValue: displayStyleRawValue) ?? .keycaps,
@@ -223,7 +231,11 @@ struct ContentView: View {
         model.setStageWidth(overlayConfiguration.stageWidth)
         model.setCharacterMode(overlayConfiguration.characterMode)
         model.setStageFont(
-            size: overlayConfiguration.fontSize,
+            size: overlayConfiguration.stageFontSize,
+            fallbackFontFamily: overlayConfiguration.fallbackFontFamily
+        )
+        model.setGroupedFont(
+            size: overlayConfiguration.groupedFontSize,
             fallbackFontFamily: overlayConfiguration.fallbackFontFamily
         )
         model.setTrackpadVisibleFingerCounts(overlayConfiguration.trackpadVisibleFingerCounts)
@@ -244,6 +256,24 @@ struct ContentView: View {
         let stageLimit = min(max(Int(stageMaxCharacters), 1), 100)
         stageMaxCharacters = Double(stageLimit)
         stageMaxCharactersText = String(stageLimit)
+    }
+
+    /// 旧版 `overlay.keyFontSize` / `overlay.keyPadding` 由三种模式共用。
+    /// 升级后把旧值一次性复制到各模式自己的新键；之后改某个模式的滑杆互不影响。
+    func migratePerModeFontSettingsIfNeeded() {
+        let defaults = UserDefaults.standard
+        if let legacyFontSize = defaults.object(forKey: "overlay.keyFontSize") as? Double {
+            for key in ["overlay.keycapsFontSize", "overlay.groupedFontSize", "overlay.stageFontSize"]
+            where defaults.object(forKey: key) == nil {
+                defaults.set(legacyFontSize, forKey: key)
+            }
+        }
+        if let legacyPadding = defaults.object(forKey: "overlay.keyPadding") as? Double {
+            for key in ["overlay.keycapsPadding", "overlay.groupedPadding"]
+            where defaults.object(forKey: key) == nil {
+                defaults.set(legacyPadding, forKey: key)
+            }
+        }
     }
 
     // MARK: - Sections
@@ -378,7 +408,7 @@ struct ContentView: View {
 
     var appearanceSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            sectionHeading("字体与键帽外观", subtitle: "所选字体优先显示，缺字时回退到 system-ui")
+            sectionHeading("字体", subtitle: "所有显示模式共用；字号与内边距在“显示”页按模式单独设置")
 
             HStack(spacing: 12) {
                 Text("首选字体")
@@ -387,27 +417,9 @@ struct ContentView: View {
                 fontFamilyPicker
                 Spacer(minLength: 0)
             }
-
-            VStack(spacing: 16) {
-                settingSlider(
-                    "字体大小",
-                    value: $keyFontSize,
-                    range: 12...36,
-                    valueLabel: "\(Int(keyFontSize)) pt"
-                )
-
-                if displayStyleRawValue != KeyDisplayStyle.stage.rawValue {
-                    settingSlider(
-                        "内边距",
-                        value: $keyPadding,
-                        range: 0...18,
-                        valueLabel: "\(Int(keyPadding)) pt"
-                    )
-                }
-            }
-            .padding(16)
-            .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
         }
+        .padding(16)
+        .background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
     }
 
     var trackpadSettingsSection: some View {
@@ -549,6 +561,18 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 14) {
             sectionHeading("分组气泡", subtitle: "按键累积成一整行，超出宽度后新气泡从下方出现，旧气泡上浮；停止输入后停留一段时间再淡出")
             settingSlider(
+                "字体大小",
+                value: $groupedFontSize,
+                range: 12...36,
+                valueLabel: "\(Int(groupedFontSize)) pt"
+            )
+            settingSlider(
+                "内边距",
+                value: $groupedPadding,
+                range: 0...18,
+                valueLabel: "\(Int(groupedPadding)) pt"
+            )
+            settingSlider(
                 "停留时长",
                 value: $groupDuration,
                 range: 0.5...10,
@@ -591,6 +615,12 @@ struct ContentView: View {
     var stageSettingsSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             sectionHeading("Stage 设置", subtitle: "停止输入一段时间后，Stage 中的字符会一起清空")
+            settingSlider(
+                "字体大小",
+                value: $stageFontSize,
+                range: 12...36,
+                valueLabel: "\(Int(stageFontSize)) pt"
+            )
             settingSlider(
                 "无输入后清空",
                 value: $stageDuration,
@@ -636,6 +666,13 @@ struct ContentView: View {
                 valueLabel: "\(Int(stageWidth)) pt",
                 step: 10
             )
+            settingSlider(
+                "Stage 高度",
+                value: $stageHeight,
+                range: Double(KeyOverlayLayout.minimumStageHeight)...Double(KeyOverlayLayout.maximumStageHeight),
+                valueLabel: "\(Int(stageHeight)) pt",
+                step: 2
+            )
             HStack(spacing: 12) {
                 Text("空闲时隐藏")
                     .font(.subheadline)
@@ -674,6 +711,18 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 14) {
             sectionHeading("键帽设置", subtitle: "松开后保留一段时间，可调整间距、配色与按下时的立体效果")
 
+            settingSlider(
+                "字体大小",
+                value: $keycapsFontSize,
+                range: 12...36,
+                valueLabel: "\(Int(keycapsFontSize)) pt"
+            )
+            settingSlider(
+                "内边距",
+                value: $keycapsPadding,
+                range: 0...18,
+                valueLabel: "\(Int(keycapsPadding)) pt"
+            )
             settingSlider(
                 "松开后显示",
                 value: $releaseDuration,
@@ -990,6 +1039,7 @@ private struct SettingsLifecycleModifier: ViewModifier {
     }
 
     private func handleAppear() {
+        view.migratePerModeFontSettingsIfNeeded()
         view.prepareStageCharacterLimit()
         // 订阅已在 App 启动时建立，这里只需同步一次初始状态。
         view.syncModelWithConfiguration()

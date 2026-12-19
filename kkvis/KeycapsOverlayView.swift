@@ -9,7 +9,7 @@ struct KeycapsOverlayView: View {
     let configuration: KeyOverlayConfiguration
 
     var body: some View {
-        let keySize = configuration.fontSize + configuration.keyPadding * 2 + 12
+        let keySize = configuration.keycapsFontSize + configuration.keycapsPadding * 2 + 12
         HStack(spacing: 0) {
             ForEach(Array(keys.enumerated()), id: \.element.id) { index, key in
                 keycap(for: key, keySize: keySize)
@@ -67,7 +67,7 @@ struct KeycapsOverlayView: View {
             Text(KeyLabel.name(for: key, mode: configuration.characterMode))
                 .font(
                     KeyOverlayFont.font(
-                        size: configuration.fontSize,
+                        size: configuration.keycapsFontSize,
                         weight: .semibold,
                         fallbackFamily: configuration.fallbackFontFamily
                     )
@@ -75,7 +75,7 @@ struct KeycapsOverlayView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.35)
                 .foregroundStyle(theme.textColor)
-                .padding(configuration.keyPadding)
+                .padding(configuration.keycapsPadding)
                 // 深色主体比键帽矮 depth，其中心上移 depth/2 → 文字随之上浮。
                 .offset(y: textOffsetY)
                 .frame(width: keySize, height: keySize, alignment: .center)

@@ -4,9 +4,14 @@ import Foundation
 
 enum KeyOverlayLayout {
     static let defaultStageWidth: CGFloat = 620
-    static let minimumStageWidth: CGFloat = 360
+    static let minimumStageWidth: CGFloat = 280
     static let maximumStageWidth: CGFloat = 1200
-    static let stageHeight: CGFloat = 116
+    static let defaultStageHeight: CGFloat = 116
+    static let minimumStageHeight: CGFloat = 80
+    static let maximumStageHeight: CGFloat = 240
+    /// 低于该宽度时，Stage 底栏的修饰键改用更紧的间距和略小的字号，
+    /// 避免和右侧两个 24pt 的鼠标/触摸固定槽位重叠。
+    static let stageCompactWidthThreshold: CGFloat = 320
     static let stageHorizontalPadding: CGFloat = 24
 
     static func stageUsableWidth(_ width: CGFloat) -> CGFloat {
@@ -69,7 +74,7 @@ enum KeyOverlayLayout {
         keyItemWidth(
             for: key,
             characterMode: configuration.characterMode,
-            fontSize: configuration.fontSize,
+            fontSize: configuration.groupedFontSize,
             fallbackFontFamily: configuration.fallbackFontFamily
         )
     }
@@ -104,7 +109,7 @@ enum KeyOverlayLayout {
 
     static func size(for keys: [DisplayedKey], configuration: KeyOverlayConfiguration) -> NSSize {
         if configuration.displayStyle == .stage {
-            return NSSize(width: configuration.stageWidth, height: stageHeight)
+            return NSSize(width: configuration.stageWidth, height: configuration.stageHeight)
         }
 
         if configuration.displayStyle == .grouped {
@@ -129,7 +134,7 @@ enum KeyOverlayLayout {
 
     /// 单个键帽的边长（与 KeycapsOverlayView 中一致）。
     static func keycapSize(configuration: KeyOverlayConfiguration) -> CGFloat {
-        configuration.fontSize + configuration.keyPadding * 2 + 12
+        configuration.keycapsFontSize + configuration.keycapsPadding * 2 + 12
     }
 
     /// keycaps 面板的**固定**尺寸。
@@ -155,7 +160,7 @@ enum KeyOverlayLayout {
             maximumOverlayWidth(configuration: configuration),
             groupedMaxWidth(
                 ratioPercent: configuration.groupWidthRatioPercent,
-                fontSize: configuration.fontSize,
+                fontSize: configuration.groupedFontSize,
                 characterMode: configuration.characterMode,
                 fallbackFontFamily: configuration.fallbackFontFamily,
                 screenTarget: configuration.screenTarget
@@ -177,7 +182,7 @@ enum KeyOverlayLayout {
         groupWidth(
             forKeys: group.keys,
             characterMode: configuration.characterMode,
-            fontSize: configuration.fontSize,
+            fontSize: configuration.groupedFontSize,
             fallbackFontFamily: configuration.fallbackFontFamily
         )
     }
@@ -185,12 +190,12 @@ enum KeyOverlayLayout {
     static func bubbleHeight(for group: KeyGroup, configuration: KeyOverlayConfiguration) -> CGFloat {
         // 与 GroupedBubble 视图一致：字体行高 + 上下各 keyPadding + 6
         let font = KeyOverlayFont.nsFont(
-            size: configuration.fontSize,
+            size: configuration.groupedFontSize,
             weight: .semibold,
             fallbackFamily: configuration.fallbackFontFamily
         )
         let textHeight = font.ascender - font.descender + font.leading
-        return textHeight + (configuration.keyPadding + 6) * 2
+        return textHeight + (configuration.groupedPadding + 6) * 2
     }
 
     /// 单个气泡允许的最大内容宽度（屏幕可用宽度 × 百分比）。
@@ -296,7 +301,7 @@ enum KeyOverlayLayout {
     }
 
     static func verticalBubblePadding(configuration: KeyOverlayConfiguration) -> CGFloat {
-        configuration.keyPadding + 3
+        configuration.groupedPadding + 3
     }
 }
 extension NSScreen {

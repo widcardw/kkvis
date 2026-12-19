@@ -172,8 +172,12 @@ enum KeycapTheme: String, CaseIterable, Identifiable {
 
 struct KeyOverlayConfiguration: Equatable {
     var position: OverlayPosition
-    var fontSize: CGFloat
-    var keyPadding: CGFloat
+    /// 各显示模式独立的字体大小 / 内边距（不再共用一个值）。
+    var keycapsFontSize: CGFloat
+    var keycapsPadding: CGFloat
+    var groupedFontSize: CGFloat
+    var groupedPadding: CGFloat
+    var stageFontSize: CGFloat
     var keycapSpacing: CGFloat
     var edgeMargin: CGFloat
     var releaseDuration: Double
@@ -182,6 +186,7 @@ struct KeyOverlayConfiguration: Equatable {
     var stageDuration: Double
     var stageMaxCharacters: Int
     var stageWidth: CGFloat
+    var stageHeight: CGFloat
     var stageIdleHideDuration: Double
     var characterMode: KeyCharacterMode
     var displayStyle: KeyDisplayStyle
@@ -226,11 +231,17 @@ extension KeyOverlayConfiguration {
 
         let trackpadMask = defaults.object(forKey: "overlay.trackpadFingerMask") as? Int
             ?? Self.defaultTrackpadFingerMask
+        // 旧版三个模式共用一个字体大小 / 内边距；新键缺失时用旧值兜底（设置界面还会把旧值写进新键）。
+        let legacyFontSize = number("overlay.keyFontSize", 20)
+        let legacyPadding = number("overlay.keyPadding", 8)
 
         var configuration = KeyOverlayConfiguration(
             position: OverlayPosition(rawValue: text("overlay.position", OverlayPosition.bottomCenter.rawValue)) ?? .bottomCenter,
-            fontSize: number("overlay.keyFontSize", 20),
-            keyPadding: number("overlay.keyPadding", 8),
+            keycapsFontSize: number("overlay.keycapsFontSize", legacyFontSize),
+            keycapsPadding: number("overlay.keycapsPadding", legacyPadding),
+            groupedFontSize: number("overlay.groupedFontSize", legacyFontSize),
+            groupedPadding: number("overlay.groupedPadding", legacyPadding),
+            stageFontSize: number("overlay.stageFontSize", legacyFontSize),
             keycapSpacing: number("overlay.keycapSpacing", 6),
             edgeMargin: number("overlay.edgeMargin", 36),
             releaseDuration: number("overlay.releaseDuration", 0.5),
@@ -239,6 +250,7 @@ extension KeyOverlayConfiguration {
             stageDuration: number("overlay.stageDuration", 2),
             stageMaxCharacters: Int(number("overlay.stageMaxCharacters", 12)),
             stageWidth: number("overlay.stageWidth", Double(KeyOverlayLayout.defaultStageWidth)),
+            stageHeight: number("overlay.stageHeight", Double(KeyOverlayLayout.defaultStageHeight)),
             stageIdleHideDuration: number("overlay.stageIdleHideDuration", 60),
             characterMode: KeyCharacterMode(rawValue: text("overlay.characterMode", KeyCharacterMode.uppercase.rawValue)) ?? .uppercase,
             displayStyle: KeyDisplayStyle(rawValue: text("overlay.displayStyle", KeyDisplayStyle.keycaps.rawValue)) ?? .keycaps,
@@ -255,6 +267,10 @@ extension KeyOverlayConfiguration {
         configuration.stageWidth = min(
             max(configuration.stageWidth, KeyOverlayLayout.minimumStageWidth),
             KeyOverlayLayout.maximumStageWidth
+        )
+        configuration.stageHeight = min(
+            max(configuration.stageHeight, KeyOverlayLayout.minimumStageHeight),
+            KeyOverlayLayout.maximumStageHeight
         )
         return configuration
     }

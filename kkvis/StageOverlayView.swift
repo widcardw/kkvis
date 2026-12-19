@@ -10,6 +10,11 @@ struct StageOverlayView: View {
     let configuration: KeyOverlayConfiguration
 
     var body: some View {
+        // 最窄宽度（280）下，底栏居中的四个修饰键用默认 24pt 间距会撞上右侧两个
+        // 24pt 固定槽位（⌥ 会被鼠标/触摸图标压住）。窄 Stage 收紧间距并略缩字号。
+        let compactModifierRow = configuration.stageWidth < KeyOverlayLayout.stageCompactWidthThreshold
+        let modifierSpacing: CGFloat = compactModifierRow ? 12 : 24
+        let modifierFontSize: CGFloat = compactModifierRow ? 18 : 20
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 if !stageHasFilled {
@@ -20,7 +25,7 @@ struct StageOverlayView: View {
                         Text(KeyLabel.name(for: key, mode: configuration.characterMode))
                             .font(
                                 KeyOverlayFont.font(
-                                    size: configuration.fontSize,
+                                    size: configuration.stageFontSize,
                                     weight: .semibold,
                                     fallbackFamily: configuration.fallbackFontFamily
                                 )
@@ -28,7 +33,7 @@ struct StageOverlayView: View {
                             .foregroundStyle(.white)
                         if key.pressCount >= 2 {
                             Text("×\(key.pressCount)")
-                                .font(.system(size: max(10, configuration.fontSize * 0.55), weight: .semibold))
+                                .font(.system(size: max(10, configuration.stageFontSize * 0.55), weight: .semibold))
                                 .foregroundStyle(Color.accentColor)
                         }
                     }
@@ -53,13 +58,13 @@ struct StageOverlayView: View {
                 .accessibilityHidden(true)
 
             ZStack {
-                HStack(spacing: 24) {
+                HStack(spacing: modifierSpacing) {
                     ForEach(StageModifier.allCases) { modifier in
                         let isPressed = pressedKeyCodes.contains {
                             modifier.keyCodes.contains($0)
                         }
                         Text(modifier.symbol)
-                            .font(.system(size: 20, weight: .medium))
+                            .font(.system(size: modifierFontSize, weight: .medium))
                             // 不画外投影：与 keycaps 统一，避免每个符号一份离屏模糊。
                             .foregroundStyle(isPressed ? Color.white : Color.white.opacity(0.38))
                     }
@@ -94,7 +99,7 @@ struct StageOverlayView: View {
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 12)
-        .frame(width: configuration.stageWidth, height: KeyOverlayLayout.stageHeight)
+        .frame(width: configuration.stageWidth, height: configuration.stageHeight)
         .background(
             .black.opacity(0.78),
             in: RoundedRectangle(cornerRadius: 18, style: .continuous)

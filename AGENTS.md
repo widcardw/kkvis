@@ -105,6 +105,9 @@
 - grouped 动画只用 `.opacity`；"上浮"由 VStack 布局产生，不用 `.move(edge:.top)`（会瞬移到顶部）。**不要按 `keys.count` 做动画**：每次按键都会重跑整行布局（见性能要点）。
 - grouped 按键气泡的淡出**不用 `.transition(.opacity)`**：最后一个气泡离场时 VStack 容器尺寸会变，SwiftUI 的布局动画会把离场气泡往容器中心带几 pt（左下位置看起来像往屏幕中间漂）。改为两阶段：`KeyGroup.isExpiring` 置 true → 视图用 `.opacity` + `.animation(value: isExpiring)` 原地淡出（气泡仍占位）→ `groupFadeOutDuration` (0.28s) 后 model 才 `groups.remove`。淡出中途又来按键会取消移除计时并复活（`scheduleGroupExpiration` 里把 isExpiring 置回 false）。淡入**不做动画**：新气泡用 `.transition(.identity)` 直接出现（SwiftUI 的淡入会带布局动画，同样产生位移）。`animationIDs` 的 `.animation` 仍保留，用来动画旧气泡上浮（只影响排版位移）。
 - keycaps 的 NSPanel 必须 `animationBehavior = .none`：默认窗口动画会让面板重新显示时整个键帽行从容器中间方向滑到最终位置（看起来像淡入位移；居中位置几乎看不出来）。keycaps 键帽的出现/消失本身没有 opacity 动画，设置后就是直接显示 / `releaseDuration` 后直接移除。
+- 字体大小 / 内边距**按显示模式隔离**：`keycapsFontSize` / `keycapsPadding`、`groupedFontSize` / `groupedPadding`、`stageFontSize` 各自独立（`fallbackFontFamily` 仍共享）。`KeyOverlayLayout` / 三个 Overlay 视图读对应字段；`KeyDisplayModel` 另有 `groupedFontSize` 专供 grouped 宽度缓存（`setGroupedFont`）。旧版共用的 `overlay.keyFontSize` / `overlay.keyPadding` 只在首次出现时由 `ContentView.migratePerModeFontSettingsIfNeeded()` 复制到新模式键，`KeyOverlayConfiguration.load()` 也以旧值兜底。
+- stage 高度可配：`overlay.stageHeight` → `KeyOverlayConfiguration.stageHeight`（`minimumStageHeight` 80 / `maximumStageHeight` 240 / `defaultStageHeight` 116）；`StageOverlayView`、controller 的 frame、`size(for:)` 都读 config，不再用静态 `stageHeight`。stage 最小宽度 `minimumStageWidth` 已降到 280（`stageUsableWidth` 按 config.stageWidth 算）。
+- 窄 Stage 的底栏修饰键会撞上右侧两个 24pt 槽位：`stageWidth < stageCompactWidthThreshold` (320) 时修饰键 HStack 间距 24→12、符号字号 20→18（`StageOverlayView`）。否则 280 最窄宽度下 ⌥ 会被鼠标/触摸图标压住。
 - keycaps 立体效果：两层完整圆角矩形（上层矮 `depth`），底部露出月牙；**不用矩形条**（圆角不匹配会像一根棍子）。不画外投影（三种模式统一无阴影，性能考虑）。按下/松开**瞬时切换 `depth`，不做缓动动画**。
 - keycaps 主题 `KeycapTheme`：`bodyFill` / `sidewallFill` / `textColor` / `strokeColor`。仅 keycaps 支持，stage/grouped 固定深色。
 
