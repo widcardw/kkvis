@@ -108,6 +108,7 @@
 - 字体大小 / 内边距**按显示模式隔离**：`keycapsFontSize` / `keycapsPadding`、`groupedFontSize` / `groupedPadding`、`stageFontSize` 各自独立（`fallbackFontFamily` 仍共享）。`KeyOverlayLayout` / 三个 Overlay 视图读对应字段；`KeyDisplayModel` 另有 `groupedFontSize` 专供 grouped 宽度缓存（`setGroupedFont`）。旧版共用的 `overlay.keyFontSize` / `overlay.keyPadding` 只在首次出现时由 `ContentView.migratePerModeFontSettingsIfNeeded()` 复制到新模式键，`KeyOverlayConfiguration.load()` 也以旧值兜底。
 - stage 高度可配：`overlay.stageHeight` → `KeyOverlayConfiguration.stageHeight`（`minimumStageHeight` 80 / `maximumStageHeight` 240 / `defaultStageHeight` 116）；`StageOverlayView`、controller 的 frame、`size(for:)` 都读 config，不再用静态 `stageHeight`。stage 最小宽度 `minimumStageWidth` 已降到 280（`stageUsableWidth` 按 config.stageWidth 算）。
 - 窄 Stage 的底栏修饰键会撞上右侧两个 24pt 槽位：`stageWidth < stageCompactWidthThreshold` (320) 时修饰键 HStack 间距 24→12、符号字号 20→18（`StageOverlayView`）。否则 280 最窄宽度下 ⌥ 会被鼠标/触摸图标压住。
+- 触摸/鼠标指示气泡也用同一套两阶段淡出：`TouchBubble/MouseClickBubble.isExpiring` 置 true → 视图 `.opacity` + `.animation(value: isExpiring)` → `groupFadeOutDuration` 后 model 才置 nil；插入改为 `.transition(.identity)` 直接显示（之前 `.transition(.opacity)` 只有淡入、到期时面板直接被 orderOut 看不到淡出）。淡出中途来了新手势/鼠标按下会复活并取消移除计时。
 - keycaps 立体效果：两层完整圆角矩形（上层矮 `depth`），底部露出月牙；**不用矩形条**（圆角不匹配会像一根棍子）。不画外投影（三种模式统一无阴影，性能考虑）。按下/松开**瞬时切换 `depth`，不做缓动动画**。
 - keycaps 主题 `KeycapTheme`：`bodyFill` / `sidewallFill` / `textColor` / `strokeColor`。仅 keycaps 支持，stage/grouped 固定深色。
 

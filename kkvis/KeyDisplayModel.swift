@@ -55,6 +55,8 @@ struct TouchBubble: Identifiable, Equatable {
     let id: UUID
     var fingerCount: Int
     let createdAt: TimeInterval
+    /// 过期后先原地淡出，动画结束才真正移除（仍占位，布局不变）。
+    var isExpiring: Bool = false
 
     init(id: UUID = UUID(), fingerCount: Int, createdAt: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         self.id = id
@@ -75,6 +77,8 @@ struct MouseClickBubble: Identifiable, Equatable {
     let id: UUID
     var state: MouseClickState
     let createdAt: TimeInterval
+    /// 过期后先原地淡出，动画结束才真正移除（仍占位，布局不变）。
+    var isExpiring: Bool = false
 
     init(id: UUID = UUID(), state: MouseClickState, createdAt: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         self.id = id
@@ -143,6 +147,8 @@ final class KeyDisplayModel {
     @ObservationIgnored private var stageWidthCache: CGFloat?
     @ObservationIgnored private let trackpadMonitor = TrackpadTouchMonitor()
     @ObservationIgnored private var touchBubbleExpirationWorkItem: DispatchWorkItem?
+    /// 触摸气泡淡出结束后的移除计时器。
+    @ObservationIgnored private var touchBubbleRemovalWorkItem: DispatchWorkItem?
     /// 主线程按序号丢弃 stop/start 之间乱序到达的旧触摸帧。
     @ObservationIgnored private var lastTrackpadSequence: UInt64 = 0
     /// 最近一次过滤器发布的原始手指数（即使当前选择不显示也保留），
@@ -154,6 +160,8 @@ final class KeyDisplayModel {
     /// 松开后保留显示一小段时间，让轻点也能看清。
     @ObservationIgnored private var mouseHideWorkItem: DispatchWorkItem?
     @ObservationIgnored private var mouseBubbleExpirationWorkItem: DispatchWorkItem?
+    /// 鼠标气泡淡出结束后的移除计时器。
+    @ObservationIgnored private var mouseBubbleRemovalWorkItem: DispatchWorkItem?
     @ObservationIgnored private var releaseDuration = 0.5
     @ObservationIgnored private var groupDuration = 1.5
     @ObservationIgnored private var groupWidthRatioPercent = 40.0
@@ -465,12 +473,16 @@ final class KeyDisplayModel {
         groupWidthCache.removeAll()
         touchBubbleExpirationWorkItem?.cancel()
         touchBubbleExpirationWorkItem = nil
+        touchBubbleRemovalWorkItem?.cancel()
+        touchBubbleRemovalWorkItem = nil
         touchBubble = nil
         if style == .grouped, trackpadTouchCount > 0 {
             touchBubble = TouchBubble(fingerCount: trackpadTouchCount)
         }
         mouseBubbleExpirationWorkItem?.cancel()
         mouseBubbleExpirationWorkItem = nil
+        mouseBubbleRemovalWorkItem?.cancel()
+        mouseBubbleRemovalWorkItem = nil
         mouseBubble = nil
         if style == .grouped, let state = mouseClickState {
             mouseBubble = MouseClickBubble(state: state)
@@ -536,9 +548,20 @@ final class KeyDisplayModel {
             if clamped > 0 {
                 touchBubbleExpirationWorkItem?.cancel()
                 touchBubbleExpirationWorkItem = nil
+                touchBubbleRemovalWorkItem?.cancel()
+                touchBubbleRemovalWorkItem = nil
                 if var bubble = touchBubble {
+                    var updated = false
+                    if bubble.isExpiring {
+                        // 淡出中途来了新手势：复活该气泡并取消移除。
+                        bubble.isExpiring = false
+                        updated = true
+                    }
                     if bubble.fingerCount != clamped {
                         bubble.fingerCount = clamped
+                        updated = true
+                    }
+                    if updated {
                         touchBubble = bubble
                         changed = true
                     }
@@ -546,7 +569,7 @@ final class KeyDisplayModel {
                     touchBubble = TouchBubble(fingerCount: clamped)
                     changed = true
                 }
-            } else if touchBubble != nil {
+            } else if let bubble = touchBubble, !bubble.isExpiring {
                 scheduleTouchBubbleExpiration()
             }
         }
@@ -562,28 +585,45 @@ final class KeyDisplayModel {
 
     private func scheduleTouchBubbleExpiration() {
         touchBubbleExpirationWorkItem?.cancel()
+        touchBubbleExpirationWorkItem = nil
         guard groupDuration > 0 else {
-            if touchBubble != nil {
-                touchBubble = nil
-                revision &+= 1
-            }
+            beginTouchBubbleFadeOut()
             return
         }
         let workItem = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.touchBubbleExpirationWorkItem = nil
             guard self.displayStyle == .grouped, self.trackpadTouchCount == 0 else { return }
-            guard self.touchBubble != nil else { return }
-            self.touchBubble = nil
-            self.revision &+= 1
+            self.beginTouchBubbleFadeOut()
         }
         touchBubbleExpirationWorkItem = workItem
         DispatchQueue.main.asyncAfter(deadline: .now() + groupDuration, execute: workItem)
     }
 
+    /// 过期时先置 isExpiring（视图只改 opacity，气泡仍占位），淡出结束再真正移除。
+    private func beginTouchBubbleFadeOut() {
+        guard var bubble = touchBubble, !bubble.isExpiring else { return }
+        bubble.isExpiring = true
+        touchBubble = bubble
+        revision &+= 1
+
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.touchBubbleRemovalWorkItem = nil
+            guard self.displayStyle == .grouped, self.trackpadTouchCount == 0 else { return }
+            guard let bubble = self.touchBubble, bubble.isExpiring else { return }
+            self.touchBubble = nil
+            self.revision &+= 1
+        }
+        touchBubbleRemovalWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.groupFadeOutDuration, execute: workItem)
+    }
+
     private func clearTrackpadState() {
         touchBubbleExpirationWorkItem?.cancel()
         touchBubbleExpirationWorkItem = nil
+        touchBubbleRemovalWorkItem?.cancel()
+        touchBubbleRemovalWorkItem = nil
         let changed = trackpadTouchCount != 0 || touchBubble != nil
         trackpadTouchCount = 0
         trackpadRawFingerCount = 0
@@ -652,9 +692,20 @@ final class KeyDisplayModel {
             if let state {
                 mouseBubbleExpirationWorkItem?.cancel()
                 mouseBubbleExpirationWorkItem = nil
+                mouseBubbleRemovalWorkItem?.cancel()
+                mouseBubbleRemovalWorkItem = nil
                 if var bubble = mouseBubble {
+                    var updated = false
+                    if bubble.isExpiring {
+                        // 淡出中途又有鼠标按下：复活该气泡并取消移除。
+                        bubble.isExpiring = false
+                        updated = true
+                    }
                     if bubble.state != state {
                         bubble.state = state
+                        updated = true
+                    }
+                    if updated {
                         mouseBubble = bubble
                         changed = true
                     }
@@ -662,7 +713,7 @@ final class KeyDisplayModel {
                     mouseBubble = MouseClickBubble(state: state)
                     changed = true
                 }
-            } else if mouseBubble != nil {
+            } else if let bubble = mouseBubble, !bubble.isExpiring {
                 scheduleMouseBubbleExpiration()
             }
         }
@@ -690,23 +741,38 @@ final class KeyDisplayModel {
 
     private func scheduleMouseBubbleExpiration() {
         mouseBubbleExpirationWorkItem?.cancel()
+        mouseBubbleExpirationWorkItem = nil
         guard groupDuration > 0 else {
-            if mouseBubble != nil {
-                mouseBubble = nil
-                revision &+= 1
-            }
+            beginMouseBubbleFadeOut()
             return
         }
         let workItem = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.mouseBubbleExpirationWorkItem = nil
             guard self.displayStyle == .grouped, self.mouseClickState == nil else { return }
-            guard self.mouseBubble != nil else { return }
-            self.mouseBubble = nil
-            self.revision &+= 1
+            self.beginMouseBubbleFadeOut()
         }
         mouseBubbleExpirationWorkItem = workItem
         DispatchQueue.main.asyncAfter(deadline: .now() + groupDuration, execute: workItem)
+    }
+
+    /// 过期时先置 isExpiring（视图只改 opacity，气泡仍占位），淡出结束再真正移除。
+    private func beginMouseBubbleFadeOut() {
+        guard var bubble = mouseBubble, !bubble.isExpiring else { return }
+        bubble.isExpiring = true
+        mouseBubble = bubble
+        revision &+= 1
+
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.mouseBubbleRemovalWorkItem = nil
+            guard self.displayStyle == .grouped, self.mouseClickState == nil else { return }
+            guard let bubble = self.mouseBubble, bubble.isExpiring else { return }
+            self.mouseBubble = nil
+            self.revision &+= 1
+        }
+        mouseBubbleRemovalWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.groupFadeOutDuration, execute: workItem)
     }
 
     /// 清掉鼠标点击的显示状态与计时器。`resetButtons` 用于停止监听 / event tap 断档时
@@ -716,6 +782,8 @@ final class KeyDisplayModel {
         mouseHideWorkItem = nil
         mouseBubbleExpirationWorkItem?.cancel()
         mouseBubbleExpirationWorkItem = nil
+        mouseBubbleRemovalWorkItem?.cancel()
+        mouseBubbleRemovalWorkItem = nil
         if resetButtons {
             mouseLeftButtonDown = false
             mouseRightButtonDown = false
@@ -1050,6 +1118,8 @@ final class KeyDisplayModel {
         mouseHideWorkItem = nil
         mouseBubbleExpirationWorkItem?.cancel()
         mouseBubbleExpirationWorkItem = nil
+        mouseBubbleRemovalWorkItem?.cancel()
+        mouseBubbleRemovalWorkItem = nil
         mouseLeftButtonDown = false
         mouseRightButtonDown = false
         mouseClickState = nil

@@ -31,7 +31,10 @@ struct GroupedOverlayView: View {
                         tint: .fixed(.white)
                     )
                 }
-                .transition(.opacity)
+                // 与按键气泡一致：出现不做淡入（直接显示），过期先原地淡出再移除。
+                .opacity(mouseBubble.isExpiring ? 0 : 1)
+                .animation(.easeInOut(duration: KeyDisplayModel.groupFadeOutDuration), value: mouseBubble.isExpiring)
+                .transition(.identity)
             }
             if let touchBubble {
                 IndicatorBubbleView(configuration: configuration) {
@@ -41,7 +44,9 @@ struct GroupedOverlayView: View {
                         tint: .fixed(.white)
                     )
                 }
-                .transition(.opacity)
+                .opacity(touchBubble.isExpiring ? 0 : 1)
+                .animation(.easeInOut(duration: KeyDisplayModel.groupFadeOutDuration), value: touchBubble.isExpiring)
+                .transition(.identity)
             }
         }
         // 气泡在固定高度的面板内始终底部对齐：新气泡从底部插入，
