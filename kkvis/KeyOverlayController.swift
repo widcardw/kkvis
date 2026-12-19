@@ -489,6 +489,9 @@ final class KeyOverlayController {
         panel.isOpaque = false
         panel.hasShadow = false
         panel.ignoresMouseEvents = true
+        // 面板的默认窗口显示动画会让 SwiftUI 内容在重新显示时滑入（keycaps 在
+        // 左下/右下位置时表现为整行从屏幕中间方向位移）。关掉它，内容自身控制淡出。
+        panel.animationBehavior = .none
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         let hostingView = NSHostingView(rootView: KeyOverlayView(presentation: presentation))

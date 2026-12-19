@@ -18,6 +18,9 @@ struct GroupedOverlayView: View {
                     // SwiftUI 的布局动画会让淡出的气泡朝容器中心偏一点。
                     .opacity(group.isExpiring ? 0 : 1)
                     .animation(.easeInOut(duration: KeyDisplayModel.groupFadeOutDuration), value: group.isExpiring)
+                    // 插入不做淡入：新气泡直接出现（fade-in 在 SwiftUI 里会带容器布局动画，
+                    // 产生朝屏幕中心的位移）。旧气泡上浮仍由 animationIDs 的动画负责。
+                    .transition(.identity)
             }
             // 鼠标点击气泡放在触摸气泡上方，保证已有的触摸气泡仍在最底部。
             if let mouseBubble {
@@ -90,7 +93,6 @@ private struct IndicatorBubbleView<Icon: View>: View {
 private struct GroupedBubble: View {
     let keys: [DisplayedKey]
     let configuration: KeyOverlayConfiguration
-    @State private var hasAppeared = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -113,12 +115,6 @@ private struct GroupedBubble: View {
         .overlay {
             RoundedRectangle(cornerRadius: 16, style: .circular)
                 .strokeBorder(.white.opacity(0.22), lineWidth: 1)
-        }
-        .opacity(hasAppeared ? 1 : 0)
-        .onAppear {
-            withAnimation(.easeInOut(duration: KeyDisplayModel.groupFadeOutDuration)) {
-                hasAppeared = true
-            }
         }
     }
 
