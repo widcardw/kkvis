@@ -11,6 +11,21 @@ final class StatusBarController {
     private let model: KeyDisplayModel
     private let openMainWindow: () -> Void
     private var defaultsObserver: NSObjectProtocol?
+    /// 托盘菜单只依赖显示模式、界面语言和捕获状态（捕获状态另由 `observeMonitoring` 驱动）。
+    /// UserDefaults.didChangeNotification 也可能来自滑块、窗口 frame 等无关配置，
+    /// 记住上次重建时的相关值，没变就不重建整个 NSMenu。
+    private struct MenuSignature: Equatable {
+        let displayStyle: String
+        let interfaceLanguage: String
+    }
+    private var lastMenuSignature: MenuSignature?
+
+    private var currentMenuSignature: MenuSignature {
+        MenuSignature(
+            displayStyle: UserDefaults.standard.string(forKey: "overlay.displayStyle") ?? "",
+            interfaceLanguage: InterfaceLanguage.current.rawValue
+        )
+    }
 
     init(model: KeyDisplayModel, openMainWindow: @escaping () -> Void) {
         self.model = model
@@ -59,7 +74,8 @@ final class StatusBarController {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.rebuildMenu()
+                guard let self, self.currentMenuSignature != self.lastMenuSignature else { return }
+                self.rebuildMenu()
             }
         }
     }
@@ -71,6 +87,7 @@ final class StatusBarController {
     }
 
     private func rebuildMenu() {
+        lastMenuSignature = currentMenuSignature
         let menu = NSMenu()
 
         // 捕获开关

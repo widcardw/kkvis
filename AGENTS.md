@@ -145,6 +145,7 @@
 - **浮层订阅必须在 App 层建立**：`KeyOverlayController.observe(model:)` 在 `KKVisApp.init()` 里调用。若放在 `ContentView.onAppear`，窗口关闭后无人重建 `withObservationTracking`（one-shot），浮层将不再响应按键。
 - **订阅必须包含 `displayStyle`**：切换显示模式时 `displayedKeys`/`groups` 等可能都不变，漏追踪它会导致浮层继续按旧模式渲染（曾出现"切到分组/Stage 仍按 keycaps 显示"）。
 - **配置从 UserDefaults 读取**：`KeyOverlayConfiguration.load()` 读取与 `@AppStorage` 同一批键；`KeyOverlayController` 监听 `UserDefaults.didChangeNotification` 刷新浮层，因此配置不依赖设置窗口是否打开。UserDefaults 是显示模式的权威来源，`refreshFromDefaults()` 会把它同步回 `model.setDisplayStyle`（托盘改模式时窗口可能没开）。
+- **托盘菜单的 UserDefaults 通知也要过滤**：`StatusBarController.observeChanges()` 只在 `MenuSignature`（`overlay.displayStyle` + `app.interfaceLanguage`）变化时才 `rebuildMenu()`；捕获状态变化由 `observeMonitoring()` 单独驱动。否则拖滑块、系统写窗口 frame 等无关 defaults 通知都会重建整个 NSMenu。
 - 模式/配置切换用 `scheduleUpdate(..., force: true)` 跳过 33ms 固定窗口节流，立即生效。
 - **event tap 断档要重建，不能只 `tapEnable`**：SIGSTOP / secure input 后旧 port 的 `CGEvent.tapIsEnabled` 会误报 true，实际收不到事件。`reenableEventTap` 先作废断档期间的 pressed 状态（keycaps 同时移除对应显示键），再 teardown + 重建；重建失败按 1s/10s 重试。secure input 不发 disable 回调，用 0.25s 的 `IsSecureEventInputEnabled` 健康检查，结束后延迟 1s 重建。keycaps 另有 1s watchdog 清理“已松开且超过 `releaseDuration`”的显示键，并用连续两次 `CGEventSourceKeyState(.combinedSessionState, key:)` 对账 pressed（Fn 63 跳过）；`setDisplayStyle` 会清 `pressedKeyCodes`。
 - **系统快捷键重放要去重**：⌘Space 触发的 Spotlight / Siri 会在原始 keyUp 后约 2–3ms 以**另一个进程**（`eventSourceUnixProcessID` 不同）重放一对 keyDown/keyUp（只对短按触发；长按 600ms 没有）。不过滤的话 group/stage 会把同一个 `⌘␣` 显示两遍（⌘A 等普通组合不会重放）。`handle` 记录每个键最近一次被接受的 keyUp 的事件 `event.timestamp` 与 source PID；100ms 内同 keyCode 的 keyDown 若时间戳在窗口内且来源进程不同 → 直接忽略（后续重放的 keyUp 因 pressed 不含它自然被忽略）。`flagsChanged` 的 `handleModifier` 调用不带时间戳，不参与。
@@ -167,7 +168,7 @@
 ## 8. 性能要点
 
 - `trimStageCharacters()`：只测一次总宽，循环内累减被移除字符的宽度（O(n²) → O(n)）。
-- grouped 宽度缓存 `groupWidthCache: [UUID: CGFloat]`：按键时用「缓存宽度 + 新键宽度 + 间距」估算，追加后重测一次写回。失效：字符模式 / 字体 / 模式切换 / 停止监听 / 气泡过期。
+- grouped 宽度缓存 `groupWidthCache: [UUID: CGFloat]`：按键时用「缓存宽度 + 新键宽度 + 间距」估算，追加后增量写回。**增量更新必须知道这次是不是真的合并**（`appendGroupedKey` 传 `mergedFromKey`）：不能只凭「相邻 keyCode 相同」判断合并——`characterMode == .modified` 时 shift/unshift 是独立键，关闭 `collapseRepeatedKeys` 时也不合并，否则会漏算新增键的宽度。`KeyWidthCacheKey.pressCount` 也不能截断（曾截到 99，导致 ×99 / ×100 共用一条宽度缓存）。失效：字符模式 / 字体 / 模式切换 / 停止监听 / 气泡过期。
 - `KeyOverlayFont.badgeNSFont(size:weight:)`：`×N` 徽章字体走缓存。
 - 字体缓存有上限 `maxCacheEntries = 32`：拖动字号滑杆会产生大量组合，超过即清空重建。
 - 内存基线：Release 常驻约 50MB（phys_footprint，峰值 ~74MB），几乎全是 SwiftUI/AppKit 运行时开销；实测长时间运行与频繁操作不增长，无泄漏。未创建浮层面板时约 10MB。

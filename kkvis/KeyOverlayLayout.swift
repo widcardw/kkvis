@@ -259,7 +259,9 @@ enum KeyOverlayLayout {
             label: label,
             fontSize: fontSize,
             fallbackFamily: fallbackFontFamily,
-            pressCount: min(key.pressCount, 99)
+            // 不能截断：×99 和 ×100 的徽章宽度不同（三位数更宽），
+            // 截断后两者会命中同一条缓存，实际宽度被低估。
+            pressCount: key.pressCount
         )
         if let cached = keyWidthCache[cacheKey] {
             return cached

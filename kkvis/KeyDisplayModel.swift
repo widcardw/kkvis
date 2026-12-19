@@ -1174,11 +1174,16 @@ final class KeyDisplayModel {
 
         // 追加到当前活跃气泡
         guard var current = groups.last else { return }
+        // 记录这次是不是真的合并进了原来的末键（×N）。
+        // “相邻两个键 keyCode 相同”不能作为合并的判据：characterMode == .modified 时
+        // 未修饰/Shift 的同一个键是两个独立键，关闭 collapseRepeatedKeys 时也不会合并。
+        var mergedFromKey: DisplayedKey?
         if collapseRepeatedKeys,
            let lastKey = current.keys.last,
            lastKey.keyCode == keyCode,
            lastKey.hasNonShiftModifier == hasNonShiftModifier,
            (characterMode != .modified || lastKey.isModified == isModified) {
+            mergedFromKey = lastKey
             current.keys[current.keys.count - 1] = DisplayedKey(
                 id: lastKey.id,
                 keyCode: keyCode,
@@ -1196,30 +1201,37 @@ final class KeyDisplayModel {
         // - 合并进上一个键（×N）：pressCount 变化会让徽章变宽，需要重测该键宽度，
         //   但键数少时成本低；这里直接按"旧宽度 - 旧末键宽 + 新末键宽"增改。
         // - 新增一个键：旧宽度 + 间距 + 新键宽度。
-        updateGroupWidthCache(for: current)
+        updateGroupWidthCache(for: current, mergedFromKey: mergedFromKey)
         // 只要气泡还在接收按键，就重置它的存活计时：
         // 活跃气泡不会中途消失，停止输入 groupDuration 秒后才淡出。
         scheduleGroupExpiration(for: current.id)
     }
 
     /// 追加按键后增量维护该气泡的宽度缓存。
-    private func updateGroupWidthCache(for group: KeyGroup) {
+    /// `mergedFromKey` 非 nil 表示这次按键合并进了原来的末键（×N），
+    /// 只需把旧末键的宽度替换成新末键的宽度；否则是新增了一个独立键。
+    private func updateGroupWidthCache(for group: KeyGroup, mergedFromKey: DisplayedKey?) {
         guard let lastIndex = group.keys.indices.last else {
             groupWidthCache[group.id] = 0
             return
         }
         let lastKey = group.keys[lastIndex]
 
+        // 缓存缺失（新建气泡或刚换屏）时回退到全量测量，保证正确。
+        guard let previousWidth = groupWidthCache[group.id] else {
+            groupWidthCache[group.id] = KeyOverlayLayout.groupWidth(
+                forKeys: group.keys,
+                characterMode: characterMode,
+                fontSize: stageFontSize,
+                fallbackFontFamily: stageFallbackFontFamily
+            )
+            return
+        }
+
         // 合并进上一个键（×N）时，宽度会因徽章变化而不确定，直接对该键重测一次。
-        if lastIndex > 0, group.keys[lastIndex - 1].keyCode == lastKey.keyCode {
-            let previousWidth = groupWidthCache[group.id] ?? 0
+        if let mergedFromKey {
             let oldKeyWidth = KeyOverlayLayout.keyItemWidth(
-                for: DisplayedKey(
-                    keyCode: lastKey.keyCode,
-                    isModified: lastKey.isModified,
-                    hasNonShiftModifier: lastKey.hasNonShiftModifier,
-                    pressCount: max(1, lastKey.pressCount - 1)
-                ),
+                for: mergedFromKey,
                 characterMode: characterMode,
                 fontSize: stageFontSize,
                 fallbackFontFamily: stageFallbackFontFamily
@@ -1235,7 +1247,6 @@ final class KeyDisplayModel {
         }
 
         // 新增一个键：缓存宽度 + 间距 + 新键宽度。
-        let baseWidth = groupWidthCache[group.id] ?? 0
         let gap: CGFloat = lastIndex >= 1
             ? KeyOverlayLayout.groupedSpacing(
                 between: group.keys[lastIndex - 1],
@@ -1249,18 +1260,7 @@ final class KeyDisplayModel {
             fontSize: stageFontSize,
             fallbackFontFamily: stageFallbackFontFamily
         )
-
-        // 缓存缺失（新建气泡或刚换屏）时回退到全量测量，保证正确。
-        guard groupWidthCache[group.id] != nil else {
-            groupWidthCache[group.id] = KeyOverlayLayout.groupWidth(
-                forKeys: group.keys,
-                characterMode: characterMode,
-                fontSize: stageFontSize,
-                fallbackFontFamily: stageFallbackFontFamily
-            )
-            return
-        }
-        groupWidthCache[group.id] = baseWidth + gap + keyWidth
+        groupWidthCache[group.id] = previousWidth + gap + keyWidth
     }
 
     private func clearReleasedKeys() {
